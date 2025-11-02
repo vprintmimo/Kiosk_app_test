@@ -90,7 +90,7 @@ export default function Home() {
   }, [updateLastActivity]);
 
   return (
-    <main className="min-h-screen w-full overflow-y-auto relative">
+    <main className="kiosk-container">
       {isIdle ? (
         <IdleScreen />
       ) : (

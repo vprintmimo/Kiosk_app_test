@@ -17,7 +17,7 @@ export default function IdleScreen() {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={handleWakeup}
-      className="min-h-screen w-full bg-gradient-to-br from-primary-600 via-purple-600 to-pink-600 flex items-center justify-center cursor-pointer relative overflow-hidden"
+      className="kiosk-main bg-gradient-to-br from-primary-600 via-purple-600 to-pink-600 flex items-center justify-center cursor-pointer relative"
     >
       {/* Animated Background */}
       <div className="absolute inset-0">

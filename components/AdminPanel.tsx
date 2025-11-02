@@ -130,7 +130,8 @@ export default function AdminPanel() {
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.9, opacity: 0 }}
           onClick={(e) => e.stopPropagation()}
-          className="bg-white rounded-3xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+          className="bg-white rounded-3xl shadow-2xl w-full h-[95vh] overflow-hidden flex flex-col"
+          style={{ maxWidth: '95vw', maxHeight: '95vh' }}
         >
           {/* Header */}
           <div className="bg-gradient-to-r from-gray-800 to-gray-900 text-white p-6">
@@ -171,7 +172,7 @@ export default function AdminPanel() {
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-auto p-6">
+          <div className="flex-1 kiosk-admin-scrollable p-6">
             {!isAuthenticated ? (
               // Login Form
               <motion.form

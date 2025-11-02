@@ -24,7 +24,10 @@ body {
       rgb(var(--background-end-rgb))
     )
     rgb(var(--background-start-rgb));
-  overflow: auto;
+  overflow: hidden; /* Fixed layout - no scrolling for kiosk */
+  width: 100vw;
+  height: 100vh;
+  position: fixed;
 }
 
 /* Custom scrollbar */
@@ -115,36 +118,70 @@ select:-webkit-autofill {
   background-clip: text;
 }
 
-/* Kiosk responsive helpers for 9" screens */
+/* Lenovo Tab M9 Fixed Layout - 1340x800px (landscape) */
 .kiosk-container {
-  max-width: 1280px;
-  margin-left: auto;
-  margin-right: auto;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-/* Landscape target: ~1340x800 */
-@media screen and (max-width: 1360px) and (max-height: 820px) {
-  .kiosk-card {
-    padding: 1.25rem !important; /* 5 -> 20px */
-  }
-  .kiosk-tight-y {
-    padding-top: 0.75rem !important;
-    padding-bottom: 0.75rem !important;
-  }
-  .kiosk-grid-btn {
-    height: 4rem; /* 64px */
-    font-size: 1.25rem; /* text-xl */
-  }
+/* Main content area - fills available space */
+.kiosk-main {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
-/* Portrait target: ~800x1340 */
-@media screen and (max-width: 840px) and (max-height: 1380px) {
+/* Admin panel scrollable area only */
+.kiosk-admin-scrollable {
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+  max-height: calc(100vh - 4rem); /* Account for header */
+}
+
+/* Tab M9 Landscape: 1340x800 */
+@media screen and (min-width: 1280px) and (max-width: 1400px) and (min-height: 750px) and (max-height: 850px) {
+  body {
+    font-size: 14px;
+  }
+  
   .kiosk-card {
     padding: 1rem !important;
   }
+  
+  .kiosk-tight-y {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+  
   .kiosk-grid-btn {
-    height: 3.5rem; /* 56px */
-    font-size: 1.125rem; /* text-lg */
+    height: 3.5rem;
+    font-size: 1.125rem;
+  }
+  
+  h1 { font-size: 1.75rem !important; }
+  h2 { font-size: 1.5rem !important; }
+  h3 { font-size: 1.25rem !important; }
+}
+
+/* Smaller tablets and portrait */
+@media screen and (max-width: 1024px) {
+  .kiosk-card {
+    padding: 0.875rem !important;
+  }
+  
+  .kiosk-grid-btn {
+    height: 3rem;
+    font-size: 1rem;
   }
 }
 
