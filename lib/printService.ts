@@ -178,54 +178,33 @@ export class PrintService {
   }
   
   /**
-   * Auto-print with automatic print dialog trigger
-   * Opens document in new window which auto-triggers print dialog
+   * Open document for manual printing
+   * Opens document in new tab - user manually prints from browser
    */
   static async autoPrint(job: PrintJob): Promise<boolean> {
     return new Promise((resolve) => {
-      console.log('Starting auto-print for:', job.documentName);
+      console.log('Opening document for manual print:', job.documentName);
       
       try {
-        // Open document in new window
-        const printWindow = window.open(job.documentUrl, '_blank', 'width=800,height=600');
+        // Open document in new tab
+        const printWindow = window.open(job.documentUrl, '_blank');
         
         if (!printWindow) {
-          console.error('Failed to open print window - popup might be blocked');
+          console.error('Failed to open document - popup might be blocked');
           resolve(false);
           return;
         }
         
-        console.log('Print window opened successfully');
+        console.log('Document opened successfully in new tab');
         
-        // Wait for window to load, then trigger print
-        let printTriggered = false;
-        const printTimeout = setTimeout(() => {
-          if (!printTriggered && printWindow) {
-            printTriggered = true;
-            try {
-              // Trigger print dialog
-              printWindow.focus();
-              printWindow.print();
-              console.log('Print dialog triggered in new window');
-              resolve(true);
-            } catch (error) {
-              console.error('Error triggering print:', error);
-              resolve(false);
-            }
-          }
-        }, 2000); // Wait 2s for document to load
-        
-        // Fallback timeout
+        // Give user time to print (30 seconds)
+        // This is just for UI state management
         setTimeout(() => {
-          if (!printTriggered) {
-            console.warn('Print timeout reached');
-            clearTimeout(printTimeout);
-            resolve(false);
-          }
-        }, 10000); // 10s total timeout
+          resolve(true);
+        }, 30000);
         
       } catch (error) {
-        console.error('Error in autoPrint:', error);
+        console.error('Error opening document:', error);
         resolve(false);
       }
     });

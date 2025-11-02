@@ -189,36 +189,73 @@ export default function PrintingStatus({ job }: Props) {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-6 p-6 bg-blue-50 border-2 border-blue-400 rounded-xl"
+          className="mt-6 p-6 bg-gradient-to-br from-blue-50 to-purple-50 border-2 border-blue-400 rounded-xl shadow-lg"
         >
-          <h3 className="text-xl font-bold text-blue-900 mb-4 text-center">
-            🖨️ Document Opening in New Window...
+          <h3 className="text-2xl font-bold text-blue-900 mb-4 text-center">
+            📝 Document Opened in New Tab!
           </h3>
-          <div className="space-y-3 text-blue-800">
-            <div className="flex items-center justify-center gap-2">
-              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
-              <p className="text-center text-lg font-medium">
-                A new window will open with your document
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2">
-              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse" style={{ animationDelay: '0.3s' }}></div>
-              <p className="text-center text-lg font-medium">
-                Print dialog will auto-trigger after 2 seconds
-              </p>
-            </div>
-          </div>
-          <div className="bg-yellow-100 border-2 border-yellow-400 rounded-lg p-4 mt-4">
-            <p className="text-center text-yellow-900 font-bold text-lg mb-3">
-              👆 When print dialog appears:
+          
+          <div className="bg-white border-2 border-blue-300 rounded-lg p-6 mb-4">
+            <p className="text-center text-gray-700 text-lg font-medium mb-4">
+              Your document is now open in a new browser tab.
             </p>
-            <ol className="text-left text-yellow-900 space-y-2 ml-6 text-base">
-              <li className="font-semibold">1. Verify printer is <span className="text-yellow-950">Brother HL-L5210DN</span></li>
-              <li className="font-semibold">2. Check print settings (copies, color, etc.)</li>
-              <li className="font-semibold">3. Tap the <span className="text-yellow-950">PRINT</span> button</li>
-              <li className="font-semibold">4. Close the popup window after printing</li>
-              <li className="font-semibold">5. Collect your document from the printer tray</li>
+            <p className="text-center text-gray-600 text-base">
+              Switch to the new tab to view and print your document.
+            </p>
+          </div>
+
+          <div className="bg-yellow-100 border-2 border-yellow-400 rounded-lg p-6">
+            <p className="text-center text-yellow-900 font-bold text-xl mb-4">
+              👉 Follow These Steps:
+            </p>
+            <ol className="space-y-4 text-yellow-900">
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">1</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Switch to the new tab</p>
+                  <p className="text-sm text-yellow-800">Your document is displayed there</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">2</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Tap the <span className="bg-yellow-300 px-2 rounded">⋮</span> menu (3 dots)</p>
+                  <p className="text-sm text-yellow-800">Usually at the top-right corner</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">3</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Select <span className="bg-yellow-300 px-2 rounded">🖨️ Print</span></p>
+                  <p className="text-sm text-yellow-800">Or press Ctrl+P / Cmd+P</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">4</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Choose <span className="bg-blue-300 px-2 rounded">Brother HL-L5210DN</span></p>
+                  <p className="text-sm text-yellow-800">Verify it's the correct printer</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">5</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Tap <span className="bg-green-400 px-2 rounded">PRINT</span> button</p>
+                  <p className="text-sm text-yellow-800">Your document will start printing</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex-shrink-0 w-8 h-8 bg-yellow-500 text-white rounded-full flex items-center justify-center font-bold">6</span>
+                <div className="flex-1">
+                  <p className="font-bold text-lg">Collect from printer tray</p>
+                  <p className="text-sm text-yellow-800">Close the tab when done</p>
+                </div>
+              </li>
             </ol>
+          </div>
+
+          <div className="mt-4 text-center text-sm text-gray-600">
+            <p>🕒 This screen will automatically close in 30 seconds</p>
           </div>
         </motion.div>
       )}
