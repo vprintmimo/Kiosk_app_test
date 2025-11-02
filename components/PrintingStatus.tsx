@@ -187,13 +187,38 @@ export default function PrintingStatus({ job }: Props) {
       {/* Instructions */}
       {status === 'printing' && (
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-xl"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-6 p-6 bg-blue-50 border-2 border-blue-400 rounded-xl"
         >
-          <p className="text-center text-blue-800 font-medium">
-            📄 Please collect your document from the printer tray
-          </p>
+          <h3 className="text-xl font-bold text-blue-900 mb-4 text-center">
+            🖨️ Print Dialog Opening...
+          </h3>
+          <div className="space-y-3 text-blue-800">
+            <div className="flex items-center justify-center gap-2">
+              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
+              <p className="text-center text-lg font-medium">
+                Document loaded successfully
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse" style={{ animationDelay: '0.3s' }}></div>
+              <p className="text-center text-lg font-medium">
+                Print dialog will appear shortly
+              </p>
+            </div>
+          </div>
+          <div className="bg-yellow-100 border-2 border-yellow-400 rounded-lg p-4 mt-4">
+            <p className="text-center text-yellow-900 font-bold text-lg mb-3">
+              👆 When print dialog appears:
+            </p>
+            <ol className="text-left text-yellow-900 space-y-2 ml-6 text-base">
+              <li className="font-semibold">1. Verify printer is <span className="text-yellow-950">Brother HL-L5210DN</span></li>
+              <li className="font-semibold">2. Check print settings (copies, color, etc.)</li>
+              <li className="font-semibold">3. Tap the <span className="text-yellow-950">PRINT</span> button</li>
+              <li className="font-semibold">4. Collect your document from the printer tray</li>
+            </ol>
+          </div>
         </motion.div>
       )}
 

@@ -178,33 +178,94 @@ export class PrintService {
   }
   
   /**
-   * Auto-print for Android tablet with Brother HL-L5210DN
-   * Downloads PDF and triggers native print
+   * Auto-print with automatic print dialog trigger
+   * Loads document in hidden iframe and automatically opens print dialog
    */
   static async autoPrint(job: PrintJob): Promise<boolean> {
-    try {
-      console.log('Starting print for Brother HL-L5210DN on Android...');
+    return new Promise((resolve) => {
+      console.log('Starting auto-print for:', job.documentName);
       
-      // Create a link element to download/open the PDF
-      const link = document.createElement('a');
-      link.href = job.documentUrl;
-      link.target = '_blank';
-      link.download = job.documentName;
+      // Create hidden iframe for printing
+      const iframe = document.createElement('iframe');
+      iframe.id = 'print-iframe';
+      iframe.style.position = 'fixed';
+      iframe.style.top = '0';
+      iframe.style.left = '0';
+      iframe.style.width = '100%';
+      iframe.style.height = '100%';
+      iframe.style.opacity = '0';
+      iframe.style.pointerEvents = 'none';
+      iframe.style.zIndex = '-1';
+      iframe.style.border = 'none';
       
-      // Trigger click to open PDF
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      let printAttempted = false;
+      let loadTimeout: NodeJS.Timeout;
+      let printTimeout: NodeJS.Timeout;
       
-      console.log('PDF opened - user can print from viewer');
+      const cleanup = () => {
+        clearTimeout(loadTimeout);
+        clearTimeout(printTimeout);
+        if (iframe && document.body.contains(iframe)) {
+          document.body.removeChild(iframe);
+        }
+      };
       
-      // Return success - PDF will open in new tab/viewer where user can print
-      return true;
+      iframe.onload = () => {
+        console.log('Document loaded in iframe');
+        
+        // Wait for document to fully render
+        printTimeout = setTimeout(() => {
+          if (!printAttempted) {
+            printAttempted = true;
+            
+            try {
+              console.log('Triggering print dialog...');
+              
+              // Trigger print dialog
+              if (iframe.contentWindow) {
+                iframe.contentWindow.focus();
+                iframe.contentWindow.print();
+                console.log('Print dialog triggered successfully');
+              } else {
+                console.warn('Cannot access iframe content window');
+              }
+              
+              // Wait for user to complete printing, then cleanup
+              setTimeout(() => {
+                cleanup();
+                resolve(true);
+              }, 3000);
+              
+            } catch (error) {
+              console.error('Error triggering print:', error);
+              cleanup();
+              resolve(false);
+            }
+          }
+        }, 1500); // Wait 1.5s for PDF to render
+      };
       
-    } catch (error) {
-      console.error('Error in auto-print:', error);
-      return false;
-    }
+      iframe.onerror = (error) => {
+        console.error('Failed to load document:', error);
+        cleanup();
+        resolve(false);
+      };
+      
+      // Timeout fallback (15 seconds)
+      loadTimeout = setTimeout(() => {
+        if (!printAttempted) {
+          console.warn('Print timeout - document took too long to load');
+          cleanup();
+          resolve(false);
+        }
+      }, 15000);
+      
+      // Set source and append to body
+      iframe.src = job.documentUrl;
+      document.body.appendChild(iframe);
+      
+      console.log('Iframe created, loading document...');
+    });
   }
 
   /**
