@@ -1,0 +1,42 @@
+{
+  "kiosks": {
+    "KIOSK_001": {
+      "id": "KIOSK_001",
+      "name": "Library Kiosk 1",
+      "location": "Main Library",
+      "printerStatus": "ready",
+      "printerModel": "Brother HL-L5210DN",
+      "isActive": true,
+      "advertisements": [],
+      "statistics": {
+        "totalPrintJobs": 0,
+        "successfulPrints": 0,
+        "failedPrints": 0,
+        "totalRevenue": 0,
+        "averagePrintTime": 0,
+        "uptime": 0,
+        "paperJams": 0,
+        "maintenanceCount": 0
+      }
+    }
+  },
+  "printJobs": {
+    "TEST_JOB_001": {
+      "token": "123456",
+      "qrCode": "TEST-QR-001",
+      "documentUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+      "documentName": "test-document.pdf",
+      "status": "pending",
+      "printSettings": {
+        "copies": 1,
+        "color": false,
+        "duplex": false,
+        "paperSize": "A4",
+        "orientation": "portrait"
+      },
+      "userId": "test-user",
+      "paymentStatus": "completed",
+      "amount": 5.00
+    }
+  }
+}

@@ -1,0 +1,81 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+             (
+               request.auth.token.admin == true ||
+               (request.auth.token.email_verified == true &&
+                request.auth.token.email.matches('.*@(gmail\\.com|visionprinttt@gmail\\.com)$'))
+             );
+    }
+
+    // Validation helpers
+    function isValidFileType() {
+      return request.resource.contentType.matches(
+        'application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|text/plain|image/jpeg|image/png|image/gif|application/vnd.openxmlformats-officedocument.presentationml.presentation|video/mp4'
+      );
+    }
+
+    function isValidFileSize() {
+      return request.resource.size < 50 * 1024 * 1024; // 50MB
+    }
+
+    // Advertisements uploaded via Admin Panel
+    match /advertisements/{allPaths=**} {
+      // Publicly readable (kiosk displays ads)
+      allow read: if true;
+
+      // Signed-in uploads (use isAdmin() if you want stricter control)
+      allow write, delete: if isAuthenticated() && isValidFileType() && isValidFileSize();
+    }
+
+    // User documents (if used by the user-facing uploader site)
+    match /documents/{userId}/{fileName} {
+      // Read: owner or admin
+      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+
+      // Write/Delete: owner or admin
+      allow write, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && isValidFileType() && isValidFileSize());
+    }
+
+    // Temporary processing files
+    match /temp/{sessionId}/{fileName} {
+      allow read: if true; // allow public reads for processing/display
+      allow write: if isAuthenticated() && isValidFileType() && isValidFileSize();
+      allow delete: if isAdmin();
+    }
+
+    // Processed documents (system generated)
+    match /processed/{jobId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidFileType() && isValidFileSize();
+      allow delete: if isAdmin();
+    }
+
+    // Public assets
+    match /public/{fileName} {
+      allow read: if true;
+      allow write, delete: if isAdmin() && isValidFileType() && isValidFileSize();
+    }
+
+    // System files
+    match /system/{fileName} {
+      allow read: if true;
+      allow write, delete: if isAdmin() && isValidFileType() && isValidFileSize();
+    }
+
+    // Fallback: deny all
+    match /{allPaths=**} {
+      allow read: if false;
+      allow write, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,117 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helper functions ----------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email != null &&
+             (
+               (request.auth.token.admin == true) ||
+               request.auth.token.email.matches('.*@gmail\\.com$')
+             );
+    }
+
+    function isAnonymous() {
+      return isAuthenticated() && 
+             (request.auth.token.firebase == null || 
+              request.auth.token.firebase.sign_in_provider == 'anonymous');
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ---------- KIOSK ACCESS ----------
+    // Kiosks readable by anonymous + admin
+    match /kiosks/{kioskId} {
+      allow read: if true;  // Public read for all
+      allow write: if isAdmin();  // Only admins can write
+    }
+
+    // ---------- Users ----------
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+      allow read: if isAdmin();
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ---------- Admins ----------
+    match /admins/{adminId} {
+      allow read: if isAuthenticated();
+      allow write, delete: if isAdmin();
+    }
+
+    // ---------- Print jobs (ANONYMOUS + ADMIN) ----------
+    match /printJobs/{jobId} {
+      // KIOSK: Anonymous users can read all jobs
+      allow read: if true;
+      
+      // KIOSK: Authenticated users (including anonymous) can update job status
+      // Simplified to allow status updates without field restrictions
+      allow update: if isAuthenticated();
+      
+      // Users create their own jobs
+      allow create: if isAuthenticated() &&
+                      request.auth.uid == request.resource.data.userId;
+      
+      // Users read/update their own jobs
+      allow read, update: if isAuthenticated() &&
+                            request.auth.uid == resource.data.userId;
+      
+      // Admins full access
+      allow read, write, delete: if isAdmin();
+    }
+
+    // ---------- Printers ----------
+    match /printers/{printerId} {
+      allow read: if true;  // Public read for kiosk
+      allow write: if isAdmin();
+    }
+
+    // ---------- Settings ----------
+    match /settings/{settingId} {
+      allow read: if true;        // public settings
+      allow write: if isAdmin();
+    }
+
+    // ---------- Analytics ----------
+    match /analytics/{analyticsId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- Payments ----------
+    match /payments/{paymentId} {
+      allow read: if isAuthenticated() &&
+                    request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated() &&
+                      request.auth.uid == request.resource.data.userId;
+      allow update: if isAuthenticated() &&
+                      request.writeFields.hasAll(['status','updatedAt']);
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- Notifications ----------
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+                    request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() &&
+                      request.auth.uid == resource.data.userId &&
+                      request.writeFields.hasAll(['read','readAt']);
+      allow read, write, delete: if isAdmin();
+    }
+
+    // ---------- Activity Logs ----------
+    match /activityLogs/{logId} {
+      allow read: if isAdmin();  // Only admins can read logs
+      allow create: if isAuthenticated();  // Any authenticated user can create logs
+      allow write, delete: if isAdmin();
+    }
+  }
+}

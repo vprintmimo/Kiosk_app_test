@@ -1,0 +1,54 @@
+type User @table {
+  email: String!
+  passwordHash: String!
+  role: String!
+  createdAt: Timestamp!
+  displayName: String
+  phoneNumber: String
+}
+
+type Kiosk @table {
+  name: String!
+  location: String!
+  serialNumber: String!
+  status: String!
+  createdAt: Timestamp!
+  lastMaintenanceDate: Timestamp
+  paperLevel: Int
+  inkLevel: Int
+}
+
+type PrintJob @table {
+  user: User!
+  documentUrl: String!
+  printSettings: String!
+  totalCost: Float!
+  paymentStatus: String!
+  token: String!
+  qrCodeUrl: String!
+  createdAt: Timestamp!
+  status: String!
+  printedAt: Timestamp
+  kiosk: Kiosk
+}
+
+type Advertisement @table {
+  title: String!
+  imageUrl: String!
+  displayDuration: Int!
+  startDate: Timestamp!
+  endDate: Timestamp!
+  createdAt: Timestamp!
+  description: String
+  targetKioskIds: [UUID]
+}
+
+type Session @table {
+  user: User!
+  kiosk: Kiosk!
+  printJob: PrintJob!
+  tokenUsed: String!
+  startTime: Timestamp!
+  status: String!
+  endTime: Timestamp
+}

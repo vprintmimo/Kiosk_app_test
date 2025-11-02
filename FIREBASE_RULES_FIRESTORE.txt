@@ -1,0 +1,127 @@
+// Firestore rules for VPrint Kiosk + Admin Site (production)
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helper functions ----------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Admin via custom claim OR user doc role OR verified domain (optional)
+    function isAdmin() {
+      return isAuthenticated() &&
+             (
+               (request.auth.token.admin == true) ||
+               (resource != null && resource.data.role == 'admin') ||
+               (request.auth.token.email_verified == true &&
+                request.auth.token.email.matches('.*@(gmail\\.com|.*\\.edu)$'))
+             );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ---------- Public kiosk config ----------
+    // Kiosk app must read kiosk settings without auth
+    match /kiosks/{kioskId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- Users ----------
+    match /users/{userId} {
+      // User can read/write own profile
+      allow read, write: if isOwner(userId);
+
+      // Admins can read any profile
+      allow read: if isAdmin();
+
+      // Allow creating own profile on sign-up
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ---------- Admins (admins + superadmins) ----------
+    // Store privileged operators here: admins/{uid} => { role: 'admin'|'superadmin', email, enabled }
+    match /admins/{adminId} {
+      // Admins can read the directory; a signed-in user can read their own doc to check role
+      allow read: if isAuthenticated();
+      // Only existing admins can write admin records (manage roles); tighten as needed
+      allow write, delete: if isAdmin();
+    }
+
+    // ---------- Print jobs ----------
+    match /printJobs/{jobId} {
+      // Users create their own jobs
+      allow create: if isAuthenticated() &&
+                      request.auth.uid == request.resource.data.userId;
+
+      // Users read/update their own jobs
+      allow read, update: if isAuthenticated() &&
+                            request.auth.uid == resource.data.userId;
+
+      // Admins full access
+      allow read, write, delete: if isAdmin();
+
+      // Kiosk PUBLIC read: allow fetching jobs that are pending
+      // (kiosk queries where status == 'pending' by token/qrCode)
+      allow read: if resource.data.status == 'pending';
+
+      // Kiosk LIMITED update: only status/updatedAt/printedAt/kioskId
+      allow update: if request.resource.data.diff(resource.data)
+                      .affectedKeys().hasOnly(['status','updatedAt','printedAt','kioskId']) &&
+                    request.resource.data.status in [
+                      'processing','printing','completed','failed','error'
+                    ];
+    }
+
+    // ---------- Printers (admin) ----------
+    match /printers/{printerId} {
+      allow read, write: if isAdmin();
+      // Optional read for authenticated apps
+      allow read: if isAuthenticated();
+    }
+
+    // ---------- Settings ----------
+    match /settings/{settingId} {
+      allow read: if true;        // public settings
+      allow write: if isAdmin();  // only admins modify
+    }
+
+    // ---------- Analytics (admin only) ----------
+    match /analytics/{analyticsId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- Payments ----------
+    match /payments/{paymentId} {
+      // User’s own payments
+      allow read: if isAuthenticated() &&
+                    request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated() &&
+                      request.auth.uid == request.resource.data.userId;
+
+      // System/status updates (only specific fields)
+      allow update: if isAuthenticated() &&
+                      request.writeFields.hasAll(['status','updatedAt']);
+
+      // Admins all access
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- Notifications ----------
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+                    request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() &&
+                      request.auth.uid == resource.data.userId &&
+                      request.writeFields.hasAll(['read','readAt']);
+      allow read, write, delete: if isAdmin();
+    }
+  }
+}
+
+

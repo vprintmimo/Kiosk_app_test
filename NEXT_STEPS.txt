@@ -1,0 +1,63 @@
+════════════════════════════════════════════════════════════════
+  VPRINT KIOSK - NEXT STEPS
+════════════════════════════════════════════════════════════════
+
+✅ COMPLETED:
+  • Anonymous + Admin authentication code
+  • Firestore security rules DEPLOYED
+  • All code ready to run
+
+📋 FOLLOW THIS FILE:
+  → FIREBASE_MANUAL_SETUP.md (15-20 minutes)
+
+🔥 FIREBASE CONSOLE TASKS:
+
+1. Enable Authentication (5 min)
+   https://console.firebase.google.com/project/visionprinttt-1fb8a/authentication
+   
+   □ Enable Anonymous auth
+   □ Enable Email/Password auth
+   □ Create admin user: kiosk1.visionprinttt@gmail.com
+   □ Copy the UID
+
+2. Create Firestore Collections (10 min)
+   https://console.firebase.google.com/project/visionprinttt-1fb8a/firestore
+   
+   □ Create kiosks/KIOSK_001 document
+   □ Create admins/{uid} document (paste UID from step 1)
+   □ Create test printJobs document (optional)
+
+3. Test (2 min)
+   □ npm run dev
+   □ Check console for anonymous signin
+   □ Test token: 123456
+   □ Test admin login (tap corner 5x)
+
+════════════════════════════════════════════════════════════════
+
+🚀 QUICK COMMANDS:
+
+  npm run dev              # Start development server
+  firebase deploy          # Deploy everything
+  firebase console         # Open Firebase Console
+
+════════════════════════════════════════════════════════════════
+
+📚 DOCUMENTATION:
+
+  FIREBASE_MANUAL_SETUP.md             ⭐ START HERE
+  FIREBASE_SETUP_ANONYMOUS_ADMIN.md    Complete guide
+  SETUP_COMPLETE_SUMMARY.md            What's done
+  CHANGES_SUMMARY.md                   Code changes
+
+════════════════════════════════════════════════════════════════
+
+🎯 YOU ARE HERE:
+  [✅] Code implemented
+  [✅] Rules deployed
+  [  ] Firebase Console setup ← DO THIS NEXT
+  [  ] Testing
+
+════════════════════════════════════════════════════════════════
+
+Open FIREBASE_MANUAL_SETUP.md and follow step-by-step!
