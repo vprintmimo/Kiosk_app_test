@@ -24,10 +24,10 @@ body {
       rgb(var(--background-end-rgb))
     )
     rgb(var(--background-start-rgb));
-  overflow: hidden; /* Fixed layout - no scrolling for kiosk */
+  overflow-y: auto; /* Enable vertical scrolling */
+  overflow-x: hidden; /* Prevent horizontal scroll */
   width: 100vw;
-  height: 100vh;
-  position: fixed;
+  min-height: 100vh;
 }
 
 /* Custom scrollbar */
@@ -118,16 +118,13 @@ select:-webkit-autofill {
   background-clip: text;
 }
 
-/* Lenovo Tab M9 Fixed Layout - 1340x800px (landscape) */
+/* Lenovo Tab M9 Scrollable Layout - 1340x800px (landscape) */
 .kiosk-container {
   width: 100vw;
-  height: 100vh;
+  min-height: 100vh;
   max-width: 100vw;
-  max-height: 100vh;
-  overflow: hidden;
-  position: fixed;
-  top: 0;
-  left: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -135,7 +132,8 @@ select:-webkit-autofill {
 /* Main content area - fills available space */
 .kiosk-main {
   flex: 1;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
 }

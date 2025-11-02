@@ -192,19 +192,19 @@ export default function PrintingStatus({ job }: Props) {
           className="mt-6 p-6 bg-blue-50 border-2 border-blue-400 rounded-xl"
         >
           <h3 className="text-xl font-bold text-blue-900 mb-4 text-center">
-            🖨️ Print Dialog Opening...
+            🖨️ Document Opening in New Window...
           </h3>
           <div className="space-y-3 text-blue-800">
             <div className="flex items-center justify-center gap-2">
               <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
               <p className="text-center text-lg font-medium">
-                Document loaded successfully
+                A new window will open with your document
               </p>
             </div>
             <div className="flex items-center justify-center gap-2">
               <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse" style={{ animationDelay: '0.3s' }}></div>
               <p className="text-center text-lg font-medium">
-                Print dialog will appear shortly
+                Print dialog will auto-trigger after 2 seconds
               </p>
             </div>
           </div>
@@ -216,7 +216,8 @@ export default function PrintingStatus({ job }: Props) {
               <li className="font-semibold">1. Verify printer is <span className="text-yellow-950">Brother HL-L5210DN</span></li>
               <li className="font-semibold">2. Check print settings (copies, color, etc.)</li>
               <li className="font-semibold">3. Tap the <span className="text-yellow-950">PRINT</span> button</li>
-              <li className="font-semibold">4. Collect your document from the printer tray</li>
+              <li className="font-semibold">4. Close the popup window after printing</li>
+              <li className="font-semibold">5. Collect your document from the printer tray</li>
             </ol>
           </div>
         </motion.div>
