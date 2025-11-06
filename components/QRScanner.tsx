@@ -66,9 +66,9 @@ export default function QRScanner() {
       const job = await PrintService.fetchPrintJob(qrData);
       
       if (!job) {
-        setError('QR code not found or already used');
+        setError('QR code not found or print job already completed');
         playSound('error');
-        toast.error('Invalid QR code');
+        toast.error('QR code not available - job may already be completed');
         return;
       }
 

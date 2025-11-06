@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Printer, FileText, CheckCircle, AlertCircle, Clock, Eye, Instagram, Star } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,9 +24,57 @@ export default function PrintingStatus({ job }: Props) {
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [selectedDocumentIndex, setSelectedDocumentIndex] = useState(0);
+  
+  // Initialize printed documents from job data (if documents already have printed flag)
+  const initialPrintedDocs = useMemo(() => {
+    const printed = new Set<number>();
+    if (job.documents && job.documents.length > 0) {
+      job.documents.forEach((doc, index) => {
+        if (doc.printed) {
+          printed.add(index);
+        }
+      });
+    }
+    return printed;
+  }, [job.documents]);
+  
+  const [printedDocuments, setPrintedDocuments] = useState<Set<number>>(initialPrintedDocs);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ratingRef = useRef<HTMLDivElement>(null);
   const { setCurrentJob, setPrinterStatus } = useKioskStore();
+
+  // Get available documents (support both single and multiple documents)
+  const availableDocuments = useMemo(() => {
+    return job.documents && job.documents.length > 0
+      ? job.documents.map((doc, index) => ({
+          ...doc,
+          printed: doc.printed || printedDocuments.has(index)
+        }))
+      : [{ url: job.documentUrl, name: job.documentName, printed: printedDocuments.has(0) }];
+  }, [job.documents, job.documentUrl, job.documentName, printedDocuments]);
+  
+  const currentDocument = availableDocuments[selectedDocumentIndex] || availableDocuments[0];
+  const isCurrentDocumentPrinted = currentDocument.printed || printedDocuments.has(selectedDocumentIndex);
+  
+  // Get unprinted documents count
+  const unprintedCount = useMemo(() => {
+    return availableDocuments.filter((doc, index) => 
+      !doc.printed && !printedDocuments.has(index)
+    ).length;
+  }, [availableDocuments, printedDocuments]);
+  
+  // Auto-select first unprinted document if current is printed
+  useEffect(() => {
+    if (isCurrentDocumentPrinted && unprintedCount > 0) {
+      const firstUnprintedIndex = availableDocuments.findIndex((doc, idx) => 
+        !doc.printed && !printedDocuments.has(idx)
+      );
+      if (firstUnprintedIndex !== -1) {
+        setSelectedDocumentIndex(firstUnprintedIndex);
+      }
+    }
+  }, [isCurrentDocumentPrinted, unprintedCount, availableDocuments, printedDocuments]);
 
   // Get settings from job (read-only)
   const layout = job.printSettings.orientation || 'portrait';
@@ -34,20 +82,21 @@ export default function PrintingStatus({ job }: Props) {
   const printType = job.printSettings.duplex ? 'Duplex' : 'Single';
   const copies = job.printSettings.copies || 1;
 
-  // Helper function to get PDF URL with toolbar disabled
+  // Helper function to get PDF URL with toolbar disabled (aligned with printing_kiosk implementation)
   const getPreviewUrl = (url: string): string => {
     // If it's a Google Docs Viewer URL, modify it
     if (url.includes('docs.google.com/viewer')) {
       return url.includes('embedded=true') 
-        ? url.replace(/embedded=[^&]*/, 'embedded=true&toolbar=0&navpanes=0')
-        : `${url}${url.includes('?') ? '&' : '?'}embedded=true&toolbar=0&navpanes=0`;
+        ? url.replace(/embedded=[^&]*/, 'embedded=true&toolbar=0&navpanes=0&statusbar=0')
+        : `${url}${url.includes('?') ? '&' : '?'}embedded=true&toolbar=0&navpanes=0&statusbar=0`;
     }
-    // For direct PDF URLs, add parameters to disable toolbar
+    // For direct PDF URLs, add parameters to disable toolbar and status bar, enable scrolling, and fit horizontally
+    // Using same approach as printing_kiosk: toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1
     if (url.toLowerCase().endsWith('.pdf')) {
-      return `${url}#toolbar=0&navpanes=0&scrollbar=1`;
+      return `${url}#toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1`;
     }
-    // For Firebase Storage or other URLs, try to disable toolbar
-    return `${url}#toolbar=0&navpanes=0&scrollbar=1`;
+    // For Firebase Storage or other URLs, try to disable toolbar and status bar
+    return `${url}#toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1`;
   };
 
   // Countdown timer for printing
@@ -150,36 +199,85 @@ export default function PrintingStatus({ job }: Props) {
         });
       }, 500);
       
-      // Trigger print from iframe
-      const printResult = await PrintService.printFromPreview(iframeRef.current);
+      // Trigger print using blob method (best for cross-origin PDFs)
+      // This fetches the PDF, creates a blob URL, and prints from hidden iframe
+      toast.info('Preparing document for printing...', {
+        duration: 2000,
+      });
+      
+      const printResult = await PrintService.printFromPreview(iframeRef.current, currentDocument.url);
       
       if (printResult.success) {
-        if (printResult.needsNewWindow) {
-          // Document opened in new window for printing
-          toast.info('Document opened in new window. Please print from there.', {
-            duration: 5000,
-          });
-        }
+        // Print dialog should have appeared - wait for user to complete printing
+        const methodName = printResult.method === 'blob-iframe' 
+          ? 'Document ready for printing' 
+          : 'Print dialog opened';
+        
+        toast.success(methodName + '. Please complete printing.', {
+          duration: 3000,
+        });
         
         // Wait a bit for print dialog to appear and user to print
         setTimeout(async () => {
           if (progressInterval) clearInterval(progressInterval);
-          setStatus('completed');
-          setProgress(100);
-          setTimeRemaining(0);
-          await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
-          await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
+          
+          // Mark this document as printed
+          setPrintedDocuments(prev => {
+            const newSet = new Set(prev);
+            newSet.add(selectedDocumentIndex);
+            return newSet;
+          });
+          
+          // Update document in job if it has documents array
+          if (job.documents && job.documents.length > 0) {
+            job.documents[selectedDocumentIndex].printed = true;
+            job.documents[selectedDocumentIndex].printedAt = new Date();
+          }
+          
+          // Log print activity
+          await KioskService.logActivity(KIOSK_ID, 'print_triggered', { 
             jobId: job.id,
+            documentIndex: selectedDocumentIndex,
+            documentName: currentDocument.name,
             printMethod: printResult.method
           });
           
           playSound('success');
           
-          // Auto-return to main screen after 10 seconds on completed screen
-          setTimeout(() => {
-            setCurrentJob(null);
-            setPrinterStatus('ready');
-          }, 10000);
+          // Return to preview state instead of completed
+          // This allows user to print other documents
+          setStatus('preview');
+          setProgress(0);
+          setTimeRemaining(45);
+          
+          // Check if there are more unprinted documents
+          const remainingUnprinted = availableDocuments.filter((doc, idx) => 
+            idx !== selectedDocumentIndex && !doc.printed && !printedDocuments.has(idx)
+          ).length;
+          
+          if (remainingUnprinted > 0) {
+            toast.success(`Document printed! ${remainingUnprinted} document(s) remaining.`, {
+              duration: 4000,
+            });
+          } else {
+            toast.success('All documents printed!', {
+              duration: 4000,
+            });
+            
+            // All documents printed - mark job as completed and return to main screen
+            setTimeout(async () => {
+              await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+              await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
+                jobId: job.id,
+                totalDocuments: availableDocuments.length
+              });
+              
+              setTimeout(() => {
+                setCurrentJob(null);
+                setPrinterStatus('ready');
+              }, 5000);
+            }, 10000); // 10 seconds delay before marking as completed
+          }
         }, 15000); // Give user 15 seconds to complete printing
       } else {
         // Print failed - show helpful message
@@ -187,7 +285,7 @@ export default function PrintingStatus({ job }: Props) {
         setStatus('preview'); // Return to preview state
         setProgress(60);
         
-        toast.error('Unable to print automatically. Please use your browser\'s print function (Ctrl+P or Cmd+P) on the preview.', {
+        toast.error('Unable to print automatically. Please use your browser\'s print function (Ctrl+P or Cmd+P).', {
           duration: 8000,
         });
         
@@ -272,11 +370,48 @@ export default function PrintingStatus({ job }: Props) {
               </p>
             </div>
 
+            {/* Document Selector (if multiple documents) */}
+            {availableDocuments.length > 1 && (
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Select Document {unprintedCount > 0 && `(${unprintedCount} remaining)`}
+                </label>
+                <select
+                  value={selectedDocumentIndex}
+                  onChange={(e) => {
+                    setSelectedDocumentIndex(Number(e.target.value));
+                    setDocumentLoaded(false); // Reset loaded state when changing document
+                  }}
+                  className="w-full bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3 text-sm md:text-base text-gray-800 focus:outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20"
+                >
+                  {availableDocuments.map((doc, index) => {
+                    const isPrinted = doc.printed || printedDocuments.has(index);
+                    return (
+                      <option key={index} value={index}>
+                        {doc.name || `Document ${index + 1}`} {isPrinted ? '✓ Printed' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             {/* File Name */}
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 mb-2">File name</label>
-              <div className="bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3">
-                <p className="text-sm md:text-base text-gray-800 truncate">{job.documentName}</p>
+              <div className={`border-2 rounded-lg px-4 py-3 ${
+                isCurrentDocumentPrinted 
+                  ? 'bg-green-50 border-green-200' 
+                  : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm md:text-base text-gray-800 truncate flex-1">
+                    {currentDocument.name}
+                  </p>
+                  {isCurrentDocumentPrinted && (
+                    <span className="ml-2 text-green-600 font-semibold text-sm">✓ Printed</span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -375,20 +510,33 @@ export default function PrintingStatus({ job }: Props) {
           {/* Start Printing Button - Below Left Panel */}
           <motion.button
             onClick={handlePrint}
-            disabled={!documentLoaded || status !== 'preview'}
-            whileHover={{ scale: documentLoaded ? 1.02 : 1 }}
-            whileTap={{ scale: documentLoaded ? 0.98 : 1 }}
+            disabled={!documentLoaded || status !== 'preview' || isCurrentDocumentPrinted}
+            whileHover={{ scale: documentLoaded && !isCurrentDocumentPrinted ? 1.02 : 1 }}
+            whileTap={{ scale: documentLoaded && !isCurrentDocumentPrinted ? 0.98 : 1 }}
             className={`
               w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl
               border-2 transition-all shadow-lg
-              ${documentLoaded && status === 'preview'
+              ${documentLoaded && status === 'preview' && !isCurrentDocumentPrinted
                 ? 'bg-[#1e3a8a] hover:bg-[#2563eb] border-[#1e3a8a] cursor-pointer'
                 : 'bg-gray-400 border-gray-400 cursor-not-allowed'
               }
             `}
           >
-            {documentLoaded ? 'Start Printing' : 'Loading...'}
+            {isCurrentDocumentPrinted 
+              ? '✓ Already Printed' 
+              : documentLoaded 
+                ? 'Start Printing' 
+                : 'Loading...'}
           </motion.button>
+          
+          {/* Show message if all documents are printed */}
+          {unprintedCount === 0 && availableDocuments.length > 1 && (
+            <div className="mt-4 p-4 bg-green-50 border-2 border-green-200 rounded-lg">
+              <p className="text-sm md:text-base text-green-800 font-semibold text-center">
+                ✓ All documents have been printed
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Right Panel - Document Preview (2/3 width) */}
@@ -412,7 +560,7 @@ export default function PrintingStatus({ job }: Props) {
               
               <iframe
                 ref={iframeRef}
-                src={getPreviewUrl(job.documentUrl)}
+                src={getPreviewUrl(currentDocument.url)}
                 onLoad={handleDocumentLoad}
                 className="w-full h-full"
                 style={{ 
@@ -421,6 +569,7 @@ export default function PrintingStatus({ job }: Props) {
                 }}
                 title="Document Preview"
                 scrolling="yes"
+                key={selectedDocumentIndex} // Force reload when document changes
               />
             </div>
           </div>

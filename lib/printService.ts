@@ -27,9 +27,27 @@ export class PrintService {
       let querySnapshot = await getDocs(q);
 
       // Fallback: token without status (in case rules/data use a different state)
+      // IMPORTANT: Still filter out completed jobs
       if (querySnapshot.empty) {
         q = query(jobsRef, where('token', '==', identifier));
         querySnapshot = await getDocs(q);
+        // Filter out completed jobs by creating new array
+        const filteredDocs = (querySnapshot.docs || []).filter(doc => {
+          if (!doc) return false;
+          try {
+            const data = doc.data();
+            const status = (data?.status || '').toString().toLowerCase();
+            return status !== 'completed';
+          } catch (e) {
+            return false;
+          }
+        });
+        // Create a new querySnapshot-like object with filtered docs
+        querySnapshot = {
+          ...querySnapshot,
+          docs: filteredDocs,
+          empty: filteredDocs.length === 0
+        } as any;
       }
 
       // If not found by tokenId alias, try by tokenId with 'pending'
@@ -38,10 +56,27 @@ export class PrintService {
         querySnapshot = await getDocs(q);
       }
 
-      // Fallback: tokenId without status
+      // Fallback: tokenId without status (filter out completed)
       if (querySnapshot.empty) {
         q = query(jobsRef, where('tokenId', '==', identifier));
         querySnapshot = await getDocs(q);
+        // Filter out completed jobs
+        const filteredDocs = (querySnapshot.docs || []).filter(doc => {
+          if (!doc) return false;
+          try {
+            const data = doc.data();
+            const status = (data?.status || '').toString().toLowerCase();
+            return status !== 'completed';
+          } catch (e) {
+            return false;
+          }
+        });
+        // Create a new querySnapshot-like object with filtered docs
+        querySnapshot = {
+          ...querySnapshot,
+          docs: filteredDocs,
+          empty: filteredDocs.length === 0
+        } as any;
       }
 
       // If not found by token, try by QR code with 'pending'
@@ -50,19 +85,54 @@ export class PrintService {
         querySnapshot = await getDocs(q);
       }
 
-      // Fallback: QR code without status
+      // Fallback: QR code without status (filter out completed)
       if (querySnapshot.empty) {
         q = query(jobsRef, where('qrCode', '==', identifier));
         querySnapshot = await getDocs(q);
+        // Filter out completed jobs
+        const filteredDocs = (querySnapshot.docs || []).filter(doc => {
+          if (!doc) return false;
+          try {
+            const data = doc.data();
+            const status = (data?.status || '').toString().toLowerCase();
+            return status !== 'completed';
+          } catch (e) {
+            return false;
+          }
+        });
+        // Create a new querySnapshot-like object with filtered docs
+        querySnapshot = {
+          ...querySnapshot,
+          docs: filteredDocs,
+          empty: filteredDocs.length === 0
+        } as any;
       }
       
-      if (querySnapshot.empty) {
-        logger.info('PrintService', 'no job found', { identifier });
+      // Check if query is empty or has no valid docs
+      if (querySnapshot.empty || !querySnapshot.docs || querySnapshot.docs.length === 0) {
+        logger.info('PrintService', 'no job found or job already completed', { identifier });
         return null;
       }
       
+      // Safely get the first document
       const jobDoc = querySnapshot.docs[0];
+      if (!jobDoc) {
+        logger.info('PrintService', 'no valid job document found', { identifier });
+        return null;
+      }
+      
       const data = jobDoc.data() as any;
+      if (!data) {
+        logger.info('PrintService', 'job document has no data', { identifier, jobId: jobDoc.id });
+        return null;
+      }
+      
+      // Double-check: Reject if job is already completed
+      const jobStatus = (data.status || '').toString().toLowerCase();
+      if (jobStatus === 'completed') {
+        logger.info('PrintService', 'job already completed', { identifier, jobId: jobDoc.id });
+        return null;
+      }
 
       // Normalize external uploader schema → kiosk schema
       const normalizedStatus: PrintJob['status'] = ((): PrintJob['status'] => {
@@ -72,8 +142,30 @@ export class PrintService {
         return 'pending';
       })();
 
-      const documentUrl: string = data.documentUrl || data.url || data.fileUrl || (Array.isArray(data.files) && data.files[0]?.url) || '';
-      const documentName: string = data.documentName || data.fileName || (Array.isArray(data.files) && data.files[0]?.name) || 'document';
+      // Extract documents - support both single and multiple documents
+      let documents: Array<{ url: string; name: string; pages?: number; size?: number }> | undefined;
+      
+      if (Array.isArray(data.files) && data.files.length > 0) {
+        // Multiple files format
+        documents = data.files.map((file: any) => ({
+          url: file.url || file.documentUrl || '',
+          name: file.name || file.documentName || 'document',
+          pages: file.pages,
+          size: file.size
+        }));
+      } else if (Array.isArray(data.documents) && data.documents.length > 0) {
+        // Documents array format
+        documents = data.documents.map((doc: any) => ({
+          url: doc.url || doc.documentUrl || '',
+          name: doc.name || doc.documentName || 'document',
+          pages: doc.pages,
+          size: doc.size
+        }));
+      }
+      
+      // Primary document (for backward compatibility)
+      const documentUrl: string = documents?.[0]?.url || data.documentUrl || data.url || data.fileUrl || '';
+      const documentName: string = documents?.[0]?.name || data.documentName || data.fileName || 'document';
 
       const settings = data.printSettings || data.settings || {};
       const colorMode = (settings.colorMode || data.colorMode || '').toString().toLowerCase();
@@ -85,6 +177,7 @@ export class PrintService {
         qrCode: data.qrCode || data.token || data.tokenId || identifier,
         documentUrl,
         documentName,
+        documents, // Add documents array
         status: normalizedStatus,
         printSettings: {
           copies: Number(settings.copies || data.copies || 1),
@@ -396,85 +489,224 @@ export class PrintService {
   }
 
   /**
+   * Print document using Fetch + Blob URL approach
+   * This bypasses CORS by creating a same-origin blob URL
+   * Best method for cross-origin PDFs from Firebase Storage
+   * 
+   * How it works:
+   * 1. Fetch PDF as blob (CORS allows reading, not printing)
+   * 2. Create blob URL (same-origin, no CORS restrictions)
+   * 3. Load blob URL in hidden iframe
+   * 4. Print from iframe (now same-origin, so it works!)
+   */
+  static async printFromBlob(documentUrl: string): Promise<{ success: boolean; method: string }> {
+    return new Promise(async (resolve) => {
+      let printFrame: HTMLIFrameElement | null = null;
+      let blobUrl: string | null = null;
+      let timeoutId: NodeJS.Timeout | null = null;
+      let loadTimeoutId: NodeJS.Timeout | null = null;
+      
+      const cleanup = () => {
+        if (printFrame && printFrame.parentNode) {
+          try {
+            document.body.removeChild(printFrame);
+          } catch (e) {
+            // Ignore cleanup errors
+          }
+        }
+        if (blobUrl) {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch (e) {
+            // Ignore cleanup errors
+          }
+        }
+        if (timeoutId) clearTimeout(timeoutId);
+        if (loadTimeoutId) clearTimeout(loadTimeoutId);
+      };
+      
+      try {
+        logger.event('PrintService', 'printFromBlob:start', { documentUrl });
+        
+        // Step 1: Fetch PDF as blob
+        // Note: CORS allows reading the blob, but not printing directly from cross-origin URL
+        const response = await fetch(documentUrl, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-cache',
+          headers: {
+            'Accept': 'application/pdf'
+          }
+        });
+        
+        if (!response.ok) {
+          throw new Error(`Failed to fetch PDF: ${response.status} ${response.statusText}`);
+        }
+        
+        // Check if response is actually a PDF
+        const contentType = response.headers.get('content-type');
+        if (contentType && !contentType.includes('pdf') && !contentType.includes('application/octet-stream')) {
+          console.warn('⚠️ Response may not be a PDF:', contentType);
+        }
+        
+        const blob = await response.blob();
+        logger.event('PrintService', 'printFromBlob:fetched', { 
+          size: blob.size,
+          type: blob.type 
+        });
+        
+        // Validate blob size (should be > 0)
+        if (blob.size === 0) {
+          throw new Error('Fetched PDF is empty');
+        }
+        
+        // Step 2: Create blob URL (same-origin, no CORS restrictions)
+        blobUrl = URL.createObjectURL(blob);
+        
+        // Step 3: Create hidden iframe for printing
+        printFrame = document.createElement('iframe');
+        printFrame.style.cssText = `
+          position: fixed;
+          right: 0;
+          bottom: 0;
+          width: 0;
+          height: 0;
+          border: none;
+          opacity: 0;
+          pointer-events: none;
+          z-index: -1;
+        `;
+        printFrame.src = blobUrl;
+        printFrame.title = 'Print Frame';
+        printFrame.setAttribute('aria-hidden', 'true');
+        
+        // Step 4: Wait for iframe to load, then print
+        let isResolved = false;
+        
+        const attemptPrint = () => {
+          if (isResolved || !printFrame) return;
+          
+          try {
+            const contentWindow = printFrame.contentWindow;
+            if (contentWindow) {
+              // Try to print
+              contentWindow.print();
+              logger.event('PrintService', 'printFromBlob:success', { method: 'blob-iframe' });
+              isResolved = true;
+              resolve({ success: true, method: 'blob-iframe' });
+              
+              // Cleanup after print dialog appears (user may cancel, so delay cleanup)
+              setTimeout(() => {
+                cleanup();
+              }, 2000);
+            } else {
+              throw new Error('Cannot access print frame contentWindow');
+            }
+          } catch (printError: any) {
+            if (isResolved) return;
+            logger.error('PrintService', 'printFromBlob:print-error', printError);
+            isResolved = true;
+            cleanup();
+            resolve({ success: false, method: 'blob-print-failed' });
+          }
+        };
+        
+        printFrame.onload = () => {
+          // Wait a bit for PDF to fully render in iframe
+          loadTimeoutId = setTimeout(() => {
+            attemptPrint();
+          }, 800); // Increased delay for better PDF rendering
+        };
+        
+        printFrame.onerror = () => {
+          if (isResolved) return;
+          logger.error('PrintService', 'printFromBlob:load-error', new Error('Iframe load failed'));
+          isResolved = true;
+          cleanup();
+          resolve({ success: false, method: 'blob-load-failed' });
+        };
+        
+        // Add iframe to DOM
+        document.body.appendChild(printFrame);
+        
+        // Timeout fallback - try to print even if onload doesn't fire
+        timeoutId = setTimeout(() => {
+          if (!isResolved && printFrame) {
+            console.log('⚠️ Print frame load timeout, attempting print anyway...');
+            attemptPrint();
+          }
+        }, 8000); // 8 second timeout
+        
+      } catch (error: any) {
+        logger.error('PrintService', 'printFromBlob:error', error);
+        cleanup();
+        resolve({ 
+          success: false, 
+          method: 'blob-fetch-failed'
+        });
+      }
+    });
+  }
+
+  /**
    * Print document from preview iframe
    * This is called when user clicks the Print button in preview
-   * For cross-origin PDFs, opens in new window for printing
+   * 
+   * Strategy:
+   * 1. Try blob method first (most reliable for cross-origin PDFs)
+   * 2. Fallback to direct iframe print (fastest for same-origin)
+   * 3. Last resort: browser print (prints entire page)
    */
-  static async printFromPreview(iframe: HTMLIFrameElement | null): Promise<{ success: boolean; method: string; needsNewWindow?: boolean }> {
-    return new Promise((resolve) => {
-      if (!iframe) {
-        console.error('❌ No iframe provided for printing');
-        resolve({ success: false, method: 'no-iframe' });
+  static async printFromPreview(iframe: HTMLIFrameElement | null, documentUrl?: string): Promise<{ success: boolean; method: string; needsNewWindow?: boolean }> {
+    return new Promise(async (resolve) => {
+      if (!iframe && !documentUrl) {
+        console.error('❌ No iframe or document URL provided for printing');
+        resolve({ success: false, method: 'no-source' });
         return;
       }
 
-      try {
-        const contentWindow = iframe.contentWindow;
-        const iframeSrc = iframe.src;
-        
-        if (!contentWindow) {
-          console.error('❌ Cannot access iframe contentWindow');
-          resolve({ success: false, method: 'no-content-window' });
+      // Strategy 1: Use blob method FIRST (most reliable for cross-origin PDFs from Firebase)
+      // This is the primary method because it works with CORS restrictions
+      if (documentUrl) {
+        console.log('🔄 Attempting blob method (best for cross-origin PDFs)...');
+        const blobResult = await this.printFromBlob(documentUrl);
+        if (blobResult.success) {
+          console.log('✅ Blob method succeeded!');
+          resolve(blobResult);
           return;
         }
+        console.log('⚠️ Blob method failed, trying direct iframe print...');
+      }
 
-        // Wait a moment for iframe to be fully ready
-        setTimeout(() => {
-          try {
-            // Try to trigger print dialog directly from iframe
-            contentWindow.print();
-            console.log('✅ Print dialog triggered from preview iframe');
-            resolve({ success: true, method: 'iframe-direct' });
-          } catch (error) {
-            // CORS error - we need to open in new window for printing
-            console.log('⚠️ CORS restriction detected, opening in new window for printing');
-            
+      // Strategy 2: Try direct iframe print (fastest, works for same-origin)
+      if (iframe) {
+        try {
+          const contentWindow = iframe.contentWindow;
+          if (contentWindow) {
             try {
-              // Remove hash parameters that might interfere
-              const cleanUrl = iframeSrc.split('#')[0];
-              const printWindow = window.open(cleanUrl, '_blank', 'width=800,height=600');
-              
-              if (!printWindow) {
-                console.error('❌ Popup blocked');
-                resolve({ success: false, method: 'popup-blocked' });
-                return;
-              }
-              
-              // Wait for window to load, then trigger print
-              const checkAndPrint = () => {
-                try {
-                  if (!printWindow.closed) {
-                    printWindow.print();
-                    console.log('✅ Print dialog triggered from new window');
-                    resolve({ success: true, method: 'new-window', needsNewWindow: true });
-                  } else {
-                    resolve({ success: false, method: 'window-closed' });
-                  }
-                } catch (e) {
-                  console.log('⚠️ Could not auto-print, user can print manually');
-                  resolve({ success: true, method: 'new-window-manual', needsNewWindow: true });
-                }
-              };
-              
-              // Try to print after window loads
-              setTimeout(checkAndPrint, 1500);
-              
-              // Fallback: if print doesn't trigger automatically, window is still open for manual print
-              setTimeout(() => {
-                if (!printWindow.closed) {
-                  console.log('📄 Window opened for manual printing');
-                }
-              }, 3000);
-              
-            } catch (fallbackError) {
-              console.error('❌ Fallback print method failed:', fallbackError);
-              resolve({ success: false, method: 'fallback-failed' });
+              contentWindow.print();
+              console.log('✅ Print dialog triggered from preview iframe (direct)');
+              resolve({ success: true, method: 'iframe-direct' });
+              return;
+            } catch (iframeError: any) {
+              // CORS error - iframe print blocked
+              console.log('⚠️ Iframe print blocked (CORS)');
             }
           }
-        }, 500);
+        } catch (error) {
+          console.log('⚠️ Iframe access error');
+        }
+      }
+
+      // Strategy 3: Fallback to browser print (prints entire page)
+      try {
+        console.log('🔄 Using browser print fallback...');
+        window.print();
+        console.log('✅ Browser print dialog triggered (fallback)');
+        resolve({ success: true, method: 'browser-print-fallback' });
       } catch (error) {
-        console.error('❌ Error in printFromPreview:', error);
-        resolve({ success: false, method: 'error' });
+        console.error('❌ All print methods failed:', error);
+        resolve({ success: false, method: 'all-methods-failed' });
       }
     });
   }

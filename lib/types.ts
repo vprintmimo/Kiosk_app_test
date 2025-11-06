@@ -1,11 +1,21 @@
 export type PrinterStatus = 'connected' | 'ready' | 'disconnected' | 'maintenance' | 'printing' | 'error';
 
+export interface DocumentFile {
+  url: string;
+  name: string;
+  pages?: number;
+  size?: number;
+  printed?: boolean; // Track if this document has been printed
+  printedAt?: Date; // When it was printed
+}
+
 export interface PrintJob {
   id: string;
   token: string; // 6-digit numeric token
   qrCode: string; // QR code data
-  documentUrl: string;
-  documentName: string;
+  documentUrl: string; // Primary document (for backward compatibility)
+  documentName: string; // Primary document name (for backward compatibility)
+  documents?: DocumentFile[]; // Multiple documents support
   status: 'pending' | 'processing' | 'printing' | 'completed' | 'failed';
   printSettings: {
     copies: number;

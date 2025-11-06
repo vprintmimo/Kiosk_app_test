@@ -34,9 +34,9 @@ export default function TokenInput() {
       const job = await PrintService.fetchPrintJob(token);
       
       if (!job) {
-        setError('Token not found or already used');
+        setError('Token not found or print job already completed');
         playSound('error');
-        toast.error('Invalid token');
+        toast.error('Token not available - job may already be completed');
         return;
       }
 
