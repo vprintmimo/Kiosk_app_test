@@ -79,7 +79,7 @@ export default function TokenInput() {
           transition={{ duration: 2, repeat: Infinity }}
           className="inline-block mb-4"
         >
-          <Hash className="w-16 h-16 text-primary-500" />
+          <Hash className="w-16 h-16 text-[#1e3a8a]" />
         </motion.div>
         <h2 className="text-2xl md:text-3xl font-bold text-gray-800 mb-2">
           Enter Your Print Token
@@ -99,7 +99,7 @@ export default function TokenInput() {
             onKeyPress={handleKeyPress}
             placeholder="000000"
             maxLength={6}
-            className="w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 border-4 border-gray-200 rounded-2xl focus:border-primary-500 focus:outline-none transition-all text-gray-900 placeholder-gray-400"
+            className="w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 border-4 border-gray-200 rounded-2xl focus:border-[#1e3a8a] focus:outline-none transition-all text-gray-900 placeholder-gray-400"
             disabled={isLoading}
           />
           <motion.div
@@ -162,7 +162,7 @@ export default function TokenInput() {
           whileTap={{ scale: 0.98 }}
           onClick={handleSubmit}
           disabled={token.length !== 6 || isLoading}
-          className="w-full bg-gradient-to-r from-primary-500 to-purple-600 hover:from-primary-600 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xl py-6 rounded-2xl shadow-lg flex items-center justify-center gap-3 transition-all"
+          className="w-full bg-[#1e3a8a] hover:bg-[#2563eb] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xl py-6 rounded-2xl shadow-lg hover:shadow-xl flex items-center justify-center gap-3 transition-all duration-300"
         >
           {isLoading ? (
             <>

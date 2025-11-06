@@ -178,34 +178,303 @@ export class PrintService {
   }
   
   /**
-   * Open document for manual printing
-   * Opens document in new tab - user manually prints from browser
+   * Smart print function that tries multiple strategies to enable printing
+   * Strategy 1: Hidden iframe with auto-print (best for same-origin)
+   * Strategy 2: Popup window with auto-print (works for cross-origin on Android)
+   * Strategy 3: New tab with manual instructions (fallback)
    */
-  static async autoPrint(job: PrintJob): Promise<boolean> {
+  static async autoPrint(job: PrintJob): Promise<{ success: boolean; method: string }> {
     return new Promise((resolve) => {
-      console.log('Opening document for manual print:', job.documentName);
+      console.log('🖨️ Attempting to enable printer for:', job.documentName);
       
-      try {
-        // Open document in new tab
-        const printWindow = window.open(job.documentUrl, '_blank');
-        
-        if (!printWindow) {
-          console.error('Failed to open document - popup might be blocked');
-          resolve(false);
+      // Strategy 1: Try hidden iframe with auto-print (works if CORS allows)
+      const tryIframePrint = () => {
+        return new Promise<boolean>((iframeResolve) => {
+          try {
+            const iframe = document.createElement('iframe');
+            iframe.style.position = 'fixed';
+            iframe.style.top = '-9999px';
+            iframe.style.left = '-9999px';
+            iframe.style.width = '1px';
+            iframe.style.height = '1px';
+            iframe.style.opacity = '0';
+            iframe.style.pointerEvents = 'none';
+            iframe.style.border = 'none';
+            
+            let loaded = false;
+            let printAttempted = false;
+            
+            const attemptPrint = () => {
+              if (loaded && !printAttempted) {
+                printAttempted = true;
+                try {
+                  // Try to access contentWindow and trigger print
+                  const contentWindow = iframe.contentWindow;
+                  if (contentWindow) {
+                    // Wait a bit more for PDF to fully render
+                    setTimeout(() => {
+                      try {
+                        contentWindow.print();
+                        console.log('✅ Iframe print dialog triggered');
+                        iframeResolve(true);
+                        // Cleanup after 5 seconds
+                        setTimeout(() => {
+                          if (iframe.parentNode) {
+                            document.body.removeChild(iframe);
+                          }
+                        }, 5000);
+                      } catch (e) {
+                        console.log('⚠️ Iframe print failed (CORS):', e);
+                        iframeResolve(false);
+                        if (iframe.parentNode) {
+                          document.body.removeChild(iframe);
+                        }
+                      }
+                    }, 2000);
+                  } else {
+                    iframeResolve(false);
+                  }
+                } catch (e) {
+                  console.log('⚠️ Cannot access iframe contentWindow:', e);
+                  iframeResolve(false);
+                  if (iframe.parentNode) {
+                    document.body.removeChild(iframe);
+                  }
+                }
+              }
+            };
+            
+            iframe.onload = () => {
+              loaded = true;
+              attemptPrint();
+            };
+            
+            iframe.onerror = () => {
+              console.log('⚠️ Iframe failed to load');
+              iframeResolve(false);
+              if (iframe.parentNode) {
+                document.body.removeChild(iframe);
+              }
+            };
+            
+            iframe.src = job.documentUrl;
+            document.body.appendChild(iframe);
+            
+            // Timeout after 10 seconds
+            setTimeout(() => {
+              if (!printAttempted) {
+                console.log('⚠️ Iframe print timeout');
+                iframeResolve(false);
+                if (iframe.parentNode) {
+                  document.body.removeChild(iframe);
+                }
+              }
+            }, 10000);
+          } catch (error) {
+            console.log('⚠️ Iframe strategy failed:', error);
+            iframeResolve(false);
+          }
+        });
+      };
+      
+      // Strategy 2: Popup window with auto-print (better for cross-origin on Android)
+      const tryPopupPrint = () => {
+        return new Promise<boolean>((popupResolve) => {
+          try {
+            const printWindow = window.open(job.documentUrl, '_print', 'width=800,height=600');
+            
+            if (!printWindow) {
+              console.log('⚠️ Popup blocked');
+              popupResolve(false);
+              return;
+            }
+            
+            console.log('📄 Popup window opened, waiting for load...');
+            
+            let printAttempted = false;
+            
+            // Try to trigger print after window loads
+            const checkAndPrint = () => {
+              try {
+                // Check if window is still open and try to print
+                if (!printWindow.closed && !printAttempted) {
+                  printAttempted = true;
+                  
+                  // Wait for document to load, then trigger print
+                  setTimeout(() => {
+                    try {
+                      printWindow.print();
+                      console.log('✅ Popup print dialog triggered');
+                      popupResolve(true);
+                      
+                      // Close window after 10 seconds if user doesn't interact
+                      setTimeout(() => {
+                        if (!printWindow.closed) {
+                          printWindow.close();
+                        }
+                      }, 10000);
+                    } catch (e) {
+                      console.log('⚠️ Popup print failed:', e);
+                      // Don't close - let user print manually
+                      popupResolve(false);
+                    }
+                  }, 2500);
+                }
+              } catch (e) {
+                console.log('⚠️ Cannot access popup window:', e);
+                popupResolve(false);
+              }
+            };
+            
+            // Try multiple times as document loads
+            const interval = setInterval(() => {
+              if (printWindow.closed) {
+                clearInterval(interval);
+                if (!printAttempted) {
+                  popupResolve(false);
+                }
+              } else {
+                checkAndPrint();
+              }
+            }, 500);
+            
+            // Timeout after 8 seconds
+            setTimeout(() => {
+              clearInterval(interval);
+              if (!printAttempted) {
+                console.log('⚠️ Popup print timeout');
+                popupResolve(false);
+              }
+            }, 8000);
+          } catch (error) {
+            console.log('⚠️ Popup strategy failed:', error);
+            popupResolve(false);
+          }
+        });
+      };
+      
+      // Strategy 3: Fallback to new tab (manual)
+      const fallbackManual = () => {
+        try {
+          const newTab = window.open(job.documentUrl, '_blank');
+          if (newTab) {
+            console.log('📋 Opened in new tab (manual print required)');
+            return true;
+          }
+          return false;
+        } catch (error) {
+          console.error('❌ All print strategies failed:', error);
+          return false;
+        }
+      };
+      
+      // Execute strategies in sequence
+      (async () => {
+        // Try iframe first (fastest if it works)
+        const iframeSuccess = await tryIframePrint();
+        if (iframeSuccess) {
+          resolve({ success: true, method: 'iframe-auto' });
           return;
         }
         
-        console.log('Document opened successfully in new tab');
+        console.log('🔄 Trying popup window strategy...');
         
-        // Give user time to print (30 seconds)
-        // This is just for UI state management
+        // Try popup window (works better on Android)
+        const popupSuccess = await tryPopupPrint();
+        if (popupSuccess) {
+          resolve({ success: true, method: 'popup-auto' });
+          return;
+        }
+        
+        console.log('🔄 Falling back to manual print...');
+        
+        // Fallback to manual
+        const manualSuccess = fallbackManual();
+        resolve({ success: manualSuccess, method: manualSuccess ? 'manual-tab' : 'failed' });
+      })();
+    });
+  }
+
+  /**
+   * Print document from preview iframe
+   * This is called when user clicks the Print button in preview
+   * For cross-origin PDFs, opens in new window for printing
+   */
+  static async printFromPreview(iframe: HTMLIFrameElement | null): Promise<{ success: boolean; method: string; needsNewWindow?: boolean }> {
+    return new Promise((resolve) => {
+      if (!iframe) {
+        console.error('❌ No iframe provided for printing');
+        resolve({ success: false, method: 'no-iframe' });
+        return;
+      }
+
+      try {
+        const contentWindow = iframe.contentWindow;
+        const iframeSrc = iframe.src;
+        
+        if (!contentWindow) {
+          console.error('❌ Cannot access iframe contentWindow');
+          resolve({ success: false, method: 'no-content-window' });
+          return;
+        }
+
+        // Wait a moment for iframe to be fully ready
         setTimeout(() => {
-          resolve(true);
-        }, 30000);
-        
+          try {
+            // Try to trigger print dialog directly from iframe
+            contentWindow.print();
+            console.log('✅ Print dialog triggered from preview iframe');
+            resolve({ success: true, method: 'iframe-direct' });
+          } catch (error) {
+            // CORS error - we need to open in new window for printing
+            console.log('⚠️ CORS restriction detected, opening in new window for printing');
+            
+            try {
+              // Remove hash parameters that might interfere
+              const cleanUrl = iframeSrc.split('#')[0];
+              const printWindow = window.open(cleanUrl, '_blank', 'width=800,height=600');
+              
+              if (!printWindow) {
+                console.error('❌ Popup blocked');
+                resolve({ success: false, method: 'popup-blocked' });
+                return;
+              }
+              
+              // Wait for window to load, then trigger print
+              const checkAndPrint = () => {
+                try {
+                  if (!printWindow.closed) {
+                    printWindow.print();
+                    console.log('✅ Print dialog triggered from new window');
+                    resolve({ success: true, method: 'new-window', needsNewWindow: true });
+                  } else {
+                    resolve({ success: false, method: 'window-closed' });
+                  }
+                } catch (e) {
+                  console.log('⚠️ Could not auto-print, user can print manually');
+                  resolve({ success: true, method: 'new-window-manual', needsNewWindow: true });
+                }
+              };
+              
+              // Try to print after window loads
+              setTimeout(checkAndPrint, 1500);
+              
+              // Fallback: if print doesn't trigger automatically, window is still open for manual print
+              setTimeout(() => {
+                if (!printWindow.closed) {
+                  console.log('📄 Window opened for manual printing');
+                }
+              }, 3000);
+              
+            } catch (fallbackError) {
+              console.error('❌ Fallback print method failed:', fallbackError);
+              resolve({ success: false, method: 'fallback-failed' });
+            }
+          }
+        }, 500);
       } catch (error) {
-        console.error('Error opening document:', error);
-        resolve(false);
+        console.error('❌ Error in printFromPreview:', error);
+        resolve({ success: false, method: 'error' });
       }
     });
   }

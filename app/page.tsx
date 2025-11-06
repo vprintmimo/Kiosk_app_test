@@ -7,6 +7,7 @@ import { AuthService } from '@/lib/authService';
 import MainKiosk from '@/components/MainKiosk';
 import AdminPanel from '@/components/AdminPanel';
 import IdleScreen from '@/components/IdleScreen';
+import AdvertisementScreen from '@/components/AdvertisementScreen';
 import SecretButton from '@/components/SecretButton';
 
 const KIOSK_ID = process.env.NEXT_PUBLIC_KIOSK_ID || 'KIOSK_001';
@@ -19,7 +20,8 @@ export default function Home() {
     setIsIdle, 
     setKioskSettings,
     updateLastActivity,
-    lastActivity 
+    lastActivity,
+    kioskSettings
   } = useKioskStore();
 
   // Initialize anonymous auth for kiosk operations
@@ -50,26 +52,45 @@ export default function Home() {
 
     initKiosk();
 
-    // Subscribe to real-time updates
+    // Subscribe to real-time updates with debouncing to prevent flicker
+    let updateTimeout: NodeJS.Timeout;
     const unsubscribe = KioskService.subscribeToKiosk(KIOSK_ID, (settings) => {
       if (settings) {
-        setKioskSettings(settings);
+        // Debounce updates to prevent rapid re-renders
+        if (updateTimeout) clearTimeout(updateTimeout);
+        updateTimeout = setTimeout(() => {
+          setKioskSettings(settings);
+        }, 300);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (updateTimeout) clearTimeout(updateTimeout);
+    };
   }, [setKioskSettings]);
 
-  // Idle timeout handler
+  // Optimized idle timeout handler with debouncing
   useEffect(() => {
-    const checkIdle = setInterval(() => {
+    let timeoutId: NodeJS.Timeout;
+    
+    const checkIdle = () => {
       const now = Date.now();
       if (now - lastActivity > IDLE_TIMEOUT) {
         setIsIdle(true);
       }
-    }, 1000);
+    };
 
-    return () => clearInterval(checkIdle);
+    // Check immediately
+    checkIdle();
+    
+    // Then check every 5 seconds (more efficient than every second)
+    const interval = setInterval(checkIdle, 5000);
+
+    return () => {
+      clearInterval(interval);
+      if (timeoutId) clearTimeout(timeoutId);
+    };
   }, [lastActivity, setIsIdle]);
 
   // Track user activity
@@ -89,10 +110,22 @@ export default function Home() {
     };
   }, [updateLastActivity]);
 
+  // Check if there are active advertisements
+  const hasActiveAds = (kioskSettings?.advertisements?.filter(ad => ad.isActive) || []).length > 0;
+
   return (
     <main className="kiosk-container">
       {isIdle ? (
-        <IdleScreen />
+        // Show advertisements during idle time if available, otherwise show idle screen
+        hasActiveAds ? (
+          <AdvertisementScreen 
+            onClose={() => setIsIdle(false)}
+            autoRotate={true}
+            showControls={true}
+          />
+        ) : (
+          <IdleScreen />
+        )
       ) : (
         <>
           <MainKiosk />

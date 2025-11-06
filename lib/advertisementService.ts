@@ -131,11 +131,17 @@ export class AdvertisementService {
 
   /**
    * Increment display count
+   * NOTE: Disabled for anonymous kiosk users due to Firestore permission restrictions.
+   * This is analytics-only and not critical for functionality.
+   * To enable: Update Firestore rules to allow anonymous users to update displayCount field only.
    */
   static async incrementDisplayCount(
     kioskId: string,
     adId: string
   ): Promise<void> {
+    // Disabled - requires admin authentication or updated Firestore rules
+    // Uncomment below if you configure Firestore rules to allow anonymous displayCount updates
+    /*
     try {
       const kioskRef = doc(db, 'kiosks', kioskId);
       const kioskDoc = await getDoc(kioskRef);
@@ -154,9 +160,31 @@ export class AdvertisementService {
       await updateDoc(kioskRef, {
         advertisements: updatedAds,
       });
-    } catch (error) {
-      console.error('Error incrementing display count:', error);
+    } catch (error: any) {
+      // Silently fail - this is analytics only
+      if (error?.code !== 'permission-denied') {
+        logger.error('AdvertisementService', 'incrementDisplayCount:error', error);
+      }
     }
+    */
+  }
+
+  /**
+   * Track advertisement click
+   * NOTE: Disabled for anonymous kiosk users due to Firestore permission restrictions.
+   * This is analytics-only and not critical for functionality.
+   */
+  static async trackAdClick(kioskId: string, adId: string): Promise<void> {
+    // Disabled - requires admin authentication or updated Firestore rules
+    // Uncomment below if you configure Firestore rules to allow anonymous tracking
+    /*
+    try {
+      logger.event('AdvertisementService', 'trackAdClick', { kioskId, adId });
+      await this.incrementDisplayCount(kioskId, adId);
+    } catch (error) {
+      // Silently fail - analytics only
+    }
+    */
   }
 }
 

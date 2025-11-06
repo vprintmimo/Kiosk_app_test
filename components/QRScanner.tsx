@@ -17,21 +17,14 @@ export default function QRScanner() {
 
   const startScanning = async () => {
     try {
-      // Ensure the scan container is present in the DOM before constructing Html5Qrcode
-      setIsScanning(true);
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-
       const html5QrCode = new Html5Qrcode('qr-reader');
       setScanner(html5QrCode);
-
-      // Dynamic qrbox size based on viewport (fits 9" screens well)
-      const size = Math.min(Math.floor((window.innerWidth || 320) * 0.6), Math.floor((window.innerHeight || 480) * 0.5));
 
       await html5QrCode.start(
         { facingMode: 'environment' },
         {
           fps: 10,
-          qrbox: { width: Math.max(180, size), height: Math.max(180, size) },
+          qrbox: { width: 250, height: 250 },
         },
         async (decodedText) => {
           playSound('scan');
@@ -117,7 +110,7 @@ export default function QRScanner() {
           transition={{ duration: 2, repeat: Infinity }}
           className="inline-block mb-4"
         >
-          <QrCode className="w-16 h-16 text-primary-500" />
+          <QrCode className="w-16 h-16 text-[#1e3a8a]" />
         </motion.div>
         <h2 className="text-2xl md:text-3xl font-bold text-gray-800 mb-2">
           Scan Your QR Code
@@ -141,7 +134,7 @@ export default function QRScanner() {
               onClick={startScanning}
               className="flex flex-col items-center gap-4 p-8"
             >
-              <div className="bg-primary-500 p-6 rounded-full">
+              <div className="bg-[#1e3a8a] hover:bg-[#2563eb] p-6 rounded-full transition-colors">
                 <Camera className="w-12 h-12 text-white" />
               </div>
               <span className="text-xl font-semibold text-gray-700">
@@ -154,27 +147,27 @@ export default function QRScanner() {
             <div
               id="qr-reader"
               ref={scannerRef}
-              className="rounded-2xl overflow-hidden max-w-full mx-auto"
+              className="rounded-2xl overflow-hidden"
             />
             
             {/* Scanning Animation Overlay */}
             <motion.div
               animate={{ y: [0, 200, 0] }}
               transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
-              className="absolute left-0 right-0 h-0.5 bg-primary-500 shadow-lg shadow-primary-500"
+              className="absolute left-0 right-0 h-0.5 bg-[#1e3a8a] shadow-lg shadow-[#1e3a8a]/50"
               style={{ top: 0 }}
             />
 
             {/* Corner Brackets */}
             <div className="absolute inset-0 pointer-events-none">
               {/* Top Left */}
-              <div className="absolute top-4 left-4 w-12 h-12 border-t-4 border-l-4 border-primary-500 rounded-tl-xl" />
+              <div className="absolute top-4 left-4 w-12 h-12 border-t-4 border-l-4 border-[#1e3a8a] rounded-tl-xl" />
               {/* Top Right */}
-              <div className="absolute top-4 right-4 w-12 h-12 border-t-4 border-r-4 border-primary-500 rounded-tr-xl" />
+              <div className="absolute top-4 right-4 w-12 h-12 border-t-4 border-r-4 border-[#1e3a8a] rounded-tr-xl" />
               {/* Bottom Left */}
-              <div className="absolute bottom-4 left-4 w-12 h-12 border-b-4 border-l-4 border-primary-500 rounded-bl-xl" />
+              <div className="absolute bottom-4 left-4 w-12 h-12 border-b-4 border-l-4 border-[#1e3a8a] rounded-bl-xl" />
               {/* Bottom Right */}
-              <div className="absolute bottom-4 right-4 w-12 h-12 border-b-4 border-r-4 border-primary-500 rounded-br-xl" />
+              <div className="absolute bottom-4 right-4 w-12 h-12 border-b-4 border-r-4 border-[#1e3a8a] rounded-br-xl" />
             </div>
 
             {/* Stop Button */}
