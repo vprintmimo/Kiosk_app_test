@@ -17,7 +17,7 @@ export default function MainKiosk() {
 
   // Handle click outside to return to main screen
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       if (mode && componentRef.current && !componentRef.current.contains(event.target as Node)) {
         setMode(null);
       }

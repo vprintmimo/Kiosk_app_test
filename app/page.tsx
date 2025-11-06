@@ -72,8 +72,6 @@ export default function Home() {
 
   // Optimized idle timeout handler with debouncing
   useEffect(() => {
-    let timeoutId: NodeJS.Timeout;
-    
     const checkIdle = () => {
       const now = Date.now();
       if (now - lastActivity > IDLE_TIMEOUT) {
@@ -89,7 +87,6 @@ export default function Home() {
 
     return () => {
       clearInterval(interval);
-      if (timeoutId) clearTimeout(timeoutId);
     };
   }, [lastActivity, setIsIdle]);
 

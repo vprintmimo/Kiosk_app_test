@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { BarChart3, Calendar, Download, TrendingUp } from 'lucide-react';
 import { useKioskStore } from '@/lib/store';
@@ -14,11 +14,7 @@ export default function AdminStatistics() {
   const [customStats, setCustomStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  useEffect(() => {
-    loadStatistics();
-  }, [dateRange]);
-
-  const loadStatistics = async () => {
+  const loadStatistics = useCallback(async () => {
     setIsLoading(true);
     try {
       const now = new Date();
@@ -49,7 +45,11 @@ export default function AdminStatistics() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [dateRange]);
+
+  useEffect(() => {
+    loadStatistics();
+  }, [loadStatistics]);
 
   const stats = kioskSettings?.statistics || {
     totalPrintJobs: 0,

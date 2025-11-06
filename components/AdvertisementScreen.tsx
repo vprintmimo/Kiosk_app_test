@@ -196,6 +196,51 @@ export default function AdvertisementScreen({ onClose, autoRotate = true, showCo
     };
   }, [currentIndex, advertisements]);
 
+  // All hooks must be called before any conditional returns
+  const currentAd = advertisements[currentIndex] || advertisements[0];
+  const hasMultipleAds = advertisements.length > 1;
+
+  const handleNext = useCallback(() => {
+    if (advertisements.length === 0) return;
+    setCurrentIndex((prev) => (prev + 1) % advertisements.length);
+    setProgress(0);
+  }, [advertisements.length]);
+
+  const handlePrevious = useCallback(() => {
+    if (advertisements.length === 0) return;
+    setCurrentIndex((prev) => (prev - 1 + advertisements.length) % advertisements.length);
+    setProgress(0);
+  }, [advertisements.length]);
+
+  const handleAdClick = useCallback(() => {
+    if (advertisements.length === 0) return;
+    const ad = advertisements[currentIndex];
+    if (ad?.link) {
+      window.open(ad.link, '_blank');
+      // Click tracking disabled for anonymous users (permission restrictions)
+      // Uncomment below if you have admin authentication enabled
+      // if (ad.id) {
+      //   AdvertisementService.trackAdClick(KIOSK_ID, ad.id).catch(() => {});
+      // }
+    }
+  }, [currentIndex, advertisements]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    if (advertisements.length === 0) return;
+    
+    const handleKeyPress = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') handlePrevious();
+      if (e.key === 'ArrowRight') handleNext();
+      if (e.key === 'Escape' && onClose) onClose();
+      if (e.key === ' ' || e.key === 'Space') setIsPaused(prev => !prev);
+    };
+
+    window.addEventListener('keydown', handleKeyPress);
+    return () => window.removeEventListener('keydown', handleKeyPress);
+  }, [handleNext, handlePrevious, onClose, advertisements.length]);
+
+  // Early return after all hooks
   if (advertisements.length === 0) {
     return (
       <div className="fixed inset-0 bg-gray-900 flex items-center justify-center z-50">
@@ -211,44 +256,6 @@ export default function AdvertisementScreen({ onClose, autoRotate = true, showCo
       </div>
     );
   }
-
-  const currentAd = advertisements[currentIndex];
-  const hasMultipleAds = advertisements.length > 1;
-
-  const handleNext = useCallback(() => {
-    setCurrentIndex((prev) => (prev + 1) % advertisements.length);
-    setProgress(0);
-  }, [advertisements.length]);
-
-  const handlePrevious = useCallback(() => {
-    setCurrentIndex((prev) => (prev - 1 + advertisements.length) % advertisements.length);
-    setProgress(0);
-  }, [advertisements.length]);
-
-  const handleAdClick = useCallback(() => {
-    const ad = advertisements[currentIndex];
-    if (ad?.link) {
-      window.open(ad.link, '_blank');
-      // Click tracking disabled for anonymous users (permission restrictions)
-      // Uncomment below if you have admin authentication enabled
-      // if (ad.id) {
-      //   AdvertisementService.trackAdClick(KIOSK_ID, ad.id).catch(() => {});
-      // }
-    }
-  }, [currentIndex, advertisements]);
-
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyPress = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') handlePrevious();
-      if (e.key === 'ArrowRight') handleNext();
-      if (e.key === 'Escape' && onClose) onClose();
-      if (e.key === ' ' || e.key === 'Space') setIsPaused(prev => !prev);
-    };
-
-    window.addEventListener('keydown', handleKeyPress);
-    return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [handleNext, handlePrevious, onClose]);
 
   return (
     <div className="fixed inset-0 bg-black z-50 overflow-hidden">
