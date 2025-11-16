@@ -1,0 +1,62 @@
+═══════════════════════════════════════════════════════════════
+  HOW TO LOAD CHROME EXTENSION - SIMPLE INSTRUCTIONS
+═══════════════════════════════════════════════════════════════
+
+STEP 1: Open Chrome Extensions Page
+────────────────────────────────────
+  • Open Chrome browser
+  • Type in address bar: chrome://extensions/
+  • Press Enter
+
+STEP 2: Enable Developer Mode
+──────────────────────────────
+  • Look at TOP-RIGHT corner
+  • Find toggle switch: "Developer mode"
+  • Turn it ON (toggle to the right)
+
+STEP 3: Load Extension
+──────────────────────
+  • Click button: "Load unpacked"
+  • File browser opens
+  • Navigate to: F:\vprint\website\printing kiosk lockdown\chrome-extension
+  • SELECT THE FOLDER (not zip file!)
+  • Click "Select Folder" or "Open"
+
+STEP 4: Verify
+──────────────
+  • Extension appears in list
+  • Extension icon in Chrome toolbar
+  • Click icon to see popup
+
+═══════════════════════════════════════════════════════════════
+  QUICK CHECKLIST
+═══════════════════════════════════════════════════════════════
+
+  ☐ Opened chrome://extensions/
+  ☐ Enabled Developer mode
+  ☐ Clicked "Load unpacked"
+  ☐ Selected chrome-extension FOLDER
+  ☐ Extension appears in list
+  ☐ Extension icon visible in toolbar
+  ☐ No errors shown
+
+═══════════════════════════════════════════════════════════════
+  COMMON ISSUES
+═══════════════════════════════════════════════════════════════
+
+❌ "Manifest file missing"
+   → Make sure you selected the FOLDER, not a file
+   → Check manifest.json exists
+
+❌ "Could not load extension"
+   → Check all files exist (background.js, content.js, etc.)
+   → Look at error message for details
+
+❌ Extension not working
+   → Reload your web page (F5)
+   → Check extension is enabled (toggle ON)
+   → Open console (F12) and check for errors
+
+═══════════════════════════════════════════════════════════════
+
+

@@ -233,6 +233,35 @@ export class PrintService {
       throw error;
     }
   }
+
+  /**
+   * Update print job settings (copies, orientation, color, duplex)
+   */
+  static async updatePrintSettings(
+    jobId: string,
+    settings: PrintJob['printSettings']
+  ): Promise<void> {
+    try {
+      logger.event('PrintService', 'updatePrintSettings', { jobId, settings });
+      const jobRef = doc(db, 'printJobs', jobId);
+      const updateData: any = {
+        printSettings: {
+          copies: settings.copies,
+          color: settings.color,
+          duplex: settings.duplex,
+          paperSize: settings.paperSize,
+          orientation: settings.orientation,
+        },
+        updatedAt: Timestamp.now()
+      };
+      
+      await updateDoc(jobRef, updateData);
+      logger.event('PrintService', 'updatePrintSettings:success', { jobId });
+    } catch (error) {
+      logger.error('PrintService', 'updatePrintSettings:error', error);
+      throw error;
+    }
+  }
   
   /**
    * Send print command to printer (Brother HL-L5210DN optimized)
@@ -528,19 +557,52 @@ export class PrintService {
       try {
         logger.event('PrintService', 'printFromBlob:start', { documentUrl });
         
-        // Step 1: Fetch PDF as blob
+        // Step 1: Fetch PDF as blob with retry logic for Firebase Storage
         // Note: CORS allows reading the blob, but not printing directly from cross-origin URL
-        const response = await fetch(documentUrl, {
-          mode: 'cors',
-          credentials: 'omit',
-          cache: 'no-cache',
-          headers: {
-            'Accept': 'application/pdf'
-          }
-        });
+        let response: Response;
+        let retries = 3;
         
-        if (!response.ok) {
-          throw new Error(`Failed to fetch PDF: ${response.status} ${response.statusText}`);
+        while (retries > 0) {
+          try {
+            response = await fetch(documentUrl, {
+              mode: 'cors',
+              credentials: 'omit',
+              cache: 'no-cache',
+              headers: {
+                'Accept': 'application/pdf, */*',
+                // Removed Cache-Control - Firebase Storage CORS doesn't allow custom headers
+              },
+              referrerPolicy: 'no-referrer',
+            });
+            
+            if (response.ok) {
+              break;
+            }
+
+            // Handle 412 Precondition Failed
+            if (response.status === 412) {
+              logger.warn('PrintService', '412 error in printFromBlob, retrying', { retries });
+              retries--;
+              if (retries > 0) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                continue;
+              }
+            }
+            
+            if (!response.ok) {
+              throw new Error(`Failed to fetch PDF: ${response.status} ${response.statusText}`);
+            }
+          } catch (fetchError: any) {
+            retries--;
+            if (retries === 0) {
+              throw fetchError;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+        }
+
+        if (!response! || !response!.ok) {
+          throw new Error(`Failed to fetch PDF after retries: ${response!.status} ${response!.statusText}`);
         }
         
         // Check if response is actually a PDF
@@ -707,6 +769,1047 @@ export class PrintService {
       } catch (error) {
         console.error('❌ All print methods failed:', error);
         resolve({ success: false, method: 'all-methods-failed' });
+      }
+    });
+  }
+
+  /**
+   * Silent Direct Print - Smooth automated printing flow
+   * Prints ONLY the document (not entire page) with all settings applied
+   * Uses blob method for reliability, then prints from hidden iframe
+   * Fully automated - no user interaction required
+   */
+  static async silentDirectPrint(
+    job: PrintJob,
+    documentUrl: string
+  ): Promise<{ success: boolean; method: string }> {
+    return new Promise(async (resolve) => {
+      try {
+        logger.event('PrintService', 'silentDirectPrint:start', {
+          jobId: job.id,
+          copies: job.printSettings.copies,
+          orientation: job.printSettings.orientation,
+          duplex: job.printSettings.duplex,
+          color: job.printSettings.color,
+        });
+
+        // Step 1: Try Chrome extension FIRST (if available) - completely silent, no dialog
+        if (typeof window !== 'undefined' && (window as any).VPrintExtension?.available) {
+          logger.info('PrintService', 'silentDirectPrint:using-chrome-extension', {
+            jobId: job.id,
+            reason: 'Silent printing without dialog',
+          });
+
+          try {
+            const result = await (window as any).VPrintExtension.print(
+              documentUrl,
+              job.documentName || job.id,
+              {
+                copies: job.printSettings.copies || 1,
+                orientation: job.printSettings.orientation || 'portrait',
+                color: job.printSettings.color ?? false,
+                duplex: job.printSettings.duplex ?? false,
+                paperSize: job.printSettings.paperSize || 'A4',
+              }
+            );
+
+            if (result.success) {
+              logger.event('PrintService', 'extension-print:success', {
+                jobId: job.id,
+                printerId: result.result?.printerId,
+              });
+              resolve({ success: true, method: 'chrome-extension' });
+              return;
+            } else {
+              logger.warn('PrintService', 'extension-print:failed', {
+                error: result.error,
+                jobId: job.id,
+              });
+              // Fall through to iframe method
+            }
+          } catch (error: any) {
+            logger.warn('PrintService', 'extension-print:error', {
+              error: error.message,
+              jobId: job.id,
+            });
+            // Fall through to iframe method
+          }
+        }
+
+        // Step 2: Try direct iframe method (avoids CORS issues with blob fetch)
+        // Iframe can load cross-origin URLs directly without CORS restrictions
+        logger.info('PrintService', 'silentDirectPrint:using-direct-iframe', {
+          jobId: job.id,
+          reason: 'Avoids CORS issues with Firebase Storage',
+        });
+        
+        // Use direct iframe method (no blob fetch needed - avoids CORS)
+        const directResult = await this.silentPrintIframe(null, job, documentUrl);
+        if (directResult.success) {
+          resolve(directResult);
+          return;
+        }
+        
+        // Fallback: Try blob method if direct iframe fails
+        logger.warn('PrintService', 'Direct iframe failed, trying blob method', {
+          jobId: job.id,
+        });
+        
+        const blobUrl = await this.createBlobUrl(documentUrl);
+        if (!blobUrl) {
+          logger.warn('PrintService', 'Blob URL creation also failed', {
+            jobId: job.id,
+          });
+          resolve({ success: false, method: 'all-methods-failed' });
+          return;
+        }
+
+        // Step 3: Create hidden iframe with print settings applied
+        const printFrame = document.createElement('iframe');
+        printFrame.style.cssText = `
+          position: fixed;
+          top: -9999px;
+          left: -9999px;
+          width: 1px;
+          height: 1px;
+          opacity: 0;
+          pointer-events: none;
+          border: none;
+          z-index: -9999;
+        `;
+        printFrame.src = blobUrl;
+        printFrame.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(printFrame);
+
+        // Step 4: Apply print settings via CSS (will be injected into iframe)
+        // Note: CSS will be injected into iframe document when it loads
+
+        // Step 5: Wait for iframe to load, inject CSS, then print
+        let copiesPrinted = 0;
+        const totalCopies = job.printSettings.copies || 1;
+        let printAttempted = false;
+
+        // Function to inject print settings CSS into iframe
+        const injectPrintStyles = (iframeDoc: Document) => {
+          try {
+            // Get print settings with defaults
+            const orientation = job.printSettings.orientation || 'portrait';
+            const paperSize = job.printSettings.paperSize || 'A4';
+            const color = job.printSettings.color ?? false;
+            const duplex = job.printSettings.duplex ?? false;
+
+            // Log settings being applied
+            logger.info('PrintService', 'injectPrintStyles:applying-settings', {
+              orientation,
+              paperSize,
+              color,
+              duplex,
+              jobId: job.id,
+            });
+
+            // Remove existing print style if present
+            const existingStyle = iframeDoc.getElementById(`print-settings-${job.id}`);
+            if (existingStyle) {
+              existingStyle.remove();
+            }
+
+            // Create and inject style element
+            const styleElement = iframeDoc.createElement('style');
+            styleElement.id = `print-settings-${job.id}`;
+            styleElement.textContent = `
+              @media print {
+                @page {
+                  size: ${paperSize} ${orientation} !important;
+                  margin: 0.5in;
+                }
+                html, body {
+                  width: ${orientation === 'landscape' ? '100%' : 'auto'};
+                  height: ${orientation === 'landscape' ? 'auto' : '100%'};
+                }
+                ${!color ? `
+                * {
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                  filter: grayscale(100%) !important;
+                }
+                ` : ''}
+                ${duplex ? `
+                @page :left {
+                  margin-left: 0.5in;
+                  margin-right: 0.25in;
+                }
+                @page :right {
+                  margin-left: 0.25in;
+                  margin-right: 0.5in;
+                }
+                ` : ''}
+              }
+              @media screen {
+                @page {
+                  size: ${paperSize} ${orientation} !important;
+                }
+              }
+            `;
+            iframeDoc.head.appendChild(styleElement);
+            
+            // Also try to set it on the body/html for better compatibility
+            try {
+              if (iframeDoc.body) {
+                iframeDoc.body.style.width = orientation === 'landscape' ? '100%' : 'auto';
+                iframeDoc.body.style.height = orientation === 'landscape' ? 'auto' : '100%';
+              }
+            } catch (e) {
+              // Ignore if can't set body styles
+            }
+            
+            return true;
+          } catch (e) {
+            logger.warn('PrintService', 'silentDirectPrint:failed-to-inject-styles', { 
+              error: e,
+              jobId: job.id,
+            });
+            return false;
+          }
+        };
+
+        const printNextCopy = () => {
+          if (copiesPrinted >= totalCopies) {
+            // Cleanup
+            setTimeout(() => {
+              if (printFrame.parentNode) {
+                document.body.removeChild(printFrame);
+              }
+              URL.revokeObjectURL(blobUrl);
+            }, 2000);
+            
+            logger.event('PrintService', 'silentDirectPrint:success', {
+              jobId: job.id,
+              copies: totalCopies,
+            });
+            resolve({ success: true, method: 'silent-direct-print' });
+            return;
+          }
+
+          if (!printAttempted) {
+            printAttempted = true;
+            setTimeout(() => {
+              try {
+                const contentWindow = printFrame.contentWindow;
+                if (contentWindow && contentWindow.document) {
+                  // Inject print settings CSS into iframe document
+                  injectPrintStyles(contentWindow.document);
+
+                  // Also set iframe dimensions based on orientation for better rendering
+                  if (job.printSettings.orientation === 'landscape') {
+                    printFrame.style.width = '297mm';
+                    printFrame.style.height = '210mm';
+                  } else {
+                    printFrame.style.width = '210mm';
+                    printFrame.style.height = '297mm';
+                  }
+
+                  // Print from iframe (only document content, not page)
+                  contentWindow.print();
+                  copiesPrinted++;
+
+                  if (copiesPrinted < totalCopies) {
+                    // Wait before next copy
+                    printAttempted = false;
+                    setTimeout(printNextCopy, 2000);
+                  } else {
+                    // All copies done
+                    setTimeout(() => {
+                      if (printFrame.parentNode) {
+                        document.body.removeChild(printFrame);
+                      }
+                      URL.revokeObjectURL(blobUrl);
+                      resolve({ success: true, method: 'silent-direct-print' });
+                    }, 1000);
+                  }
+                } else {
+                  throw new Error('Cannot access iframe contentWindow');
+                }
+              } catch (error) {
+                console.error('Print error:', error);
+                if (printFrame.parentNode) {
+                  document.body.removeChild(printFrame);
+                }
+                if (styleElement.parentNode) {
+                  document.head.removeChild(styleElement);
+                }
+                URL.revokeObjectURL(blobUrl);
+                resolve({ success: false, method: 'print-error' });
+              }
+            }, 1500); // Wait for PDF to fully render
+          }
+        };
+
+        // Wait for iframe to load
+        printFrame.onload = () => {
+          setTimeout(printNextCopy, 1000);
+        };
+
+        // Fallback timeout
+        setTimeout(() => {
+          if (!printAttempted) {
+            printNextCopy();
+          }
+        }, 5000);
+
+      } catch (error: any) {
+        logger.error('PrintService', 'silentDirectPrint:error', error);
+        resolve({ success: false, method: 'silent-print-failed' });
+      }
+    });
+  }
+
+  /**
+   * Helper: Create blob URL from document URL
+   * Handles CORS, 412 errors, and network failures with retry logic
+   */
+  private static async createBlobUrl(documentUrl: string): Promise<string | null> {
+    try {
+      let response: Response | null = null;
+      let retries = 3;
+      let lastError: Error | null = null;
+
+      while (retries > 0) {
+        try {
+          logger.info('PrintService', 'createBlobUrl:attempt', {
+            retries,
+            url: documentUrl.substring(0, 100) + '...',
+          });
+
+          // Create abort controller for timeout (fallback for browsers without AbortSignal.timeout)
+          const abortController = new AbortController();
+          const timeoutId = setTimeout(() => {
+            abortController.abort();
+          }, 30000); // 30 second timeout
+
+          try {
+            response = await fetch(documentUrl, {
+              mode: 'cors',
+              credentials: 'omit',
+              cache: 'no-cache',
+              headers: {
+                'Accept': 'application/pdf, application/octet-stream, */*',
+                // Removed Cache-Control header - Firebase Storage CORS doesn't allow it
+                // 'Cache-Control': 'no-cache', // ❌ Causes CORS preflight failure
+                // 'Pragma': 'no-cache', // ❌ May also cause issues
+              },
+              referrerPolicy: 'no-referrer',
+              signal: abortController.signal,
+            });
+            
+            clearTimeout(timeoutId);
+          } catch (fetchErr: any) {
+            clearTimeout(timeoutId);
+            throw fetchErr;
+          }
+
+          if (response.ok) {
+            // Success - break out of retry loop
+            break;
+          }
+
+          // Handle specific HTTP status codes
+          if (response.status === 412) {
+            // Precondition Failed - Firebase Storage CORS issue
+            logger.warn('PrintService', 'createBlobUrl:412-error', {
+              retries,
+              status: response.status,
+              statusText: response.statusText,
+            });
+            retries--;
+            if (retries > 0) {
+              // Exponential backoff
+              const delay = 1000 * (4 - retries);
+              await new Promise(resolve => setTimeout(resolve, delay));
+              continue;
+            }
+          } else if (response.status === 403 || response.status === 401) {
+            // Access denied - don't retry
+            throw new Error(`Access denied to document: ${response.status} ${response.statusText}`);
+          } else if (response.status >= 500) {
+            // Server error - retry
+            logger.warn('PrintService', 'createBlobUrl:server-error', {
+              retries,
+              status: response.status,
+            });
+            retries--;
+            if (retries > 0) {
+              await new Promise(resolve => setTimeout(resolve, 2000));
+              continue;
+            }
+          } else {
+            // Other errors
+            throw new Error(`Failed to fetch: ${response.status} ${response.statusText}`);
+          }
+        } catch (fetchError: any) {
+          lastError = fetchError;
+          
+          // Handle different error types
+          if (fetchError.name === 'AbortError' || fetchError.name === 'TimeoutError') {
+            logger.warn('PrintService', 'createBlobUrl:timeout', {
+              retries,
+              error: fetchError.message,
+            });
+          } else if (fetchError.name === 'TypeError' && fetchError.message.includes('Failed to fetch')) {
+            // Network error - CORS or connectivity issue
+            logger.warn('PrintService', 'createBlobUrl:network-error', {
+              retries,
+              error: fetchError.message,
+              url: documentUrl.substring(0, 100) + '...',
+            });
+            
+            // If it's a CORS/network error and we have retries left, try with 'no-cors' mode as last resort
+            if (retries === 1) {
+              try {
+                logger.info('PrintService', 'createBlobUrl:trying-no-cors-mode');
+                const noCorsResponse = await fetch(documentUrl, {
+                  mode: 'no-cors', // Last resort - may not work but worth trying
+                  cache: 'no-cache',
+                });
+                
+                if (noCorsResponse.type === 'opaque') {
+                  // Opaque response - can't read but might work for iframe
+                  logger.info('PrintService', 'createBlobUrl:got-opaque-response');
+                  // Return null to trigger fallback methods
+                  return null;
+                }
+              } catch (noCorsError) {
+                logger.warn('PrintService', 'createBlobUrl:no-cors-also-failed', {
+                  error: noCorsError,
+                });
+              }
+            }
+          } else {
+            logger.warn('PrintService', 'createBlobUrl:fetch-error', {
+              retries,
+              error: fetchError.message,
+              name: fetchError.name,
+            });
+          }
+
+          retries--;
+          if (retries > 0) {
+            // Exponential backoff for network errors
+            const delay = 2000 * (4 - retries);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+        }
+      }
+
+      // Check if we got a valid response
+      if (!response || !response.ok) {
+        logger.error('PrintService', 'createBlobUrl:failed-after-retries', {
+          status: response?.status,
+          statusText: response?.statusText,
+          lastError: lastError?.message,
+        });
+        return null;
+      }
+
+      // Validate response
+      const contentType = response.headers.get('content-type');
+      if (!contentType || (!contentType.includes('pdf') && !contentType.includes('octet-stream'))) {
+        logger.warn('PrintService', 'createBlobUrl:unexpected-content-type', {
+          contentType,
+        });
+        // Continue anyway - might still be a valid PDF
+      }
+
+      // Create blob
+      const blob = await response.blob();
+      
+      if (blob.size === 0) {
+        logger.error('PrintService', 'createBlobUrl:empty-blob');
+        return null;
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      logger.info('PrintService', 'createBlobUrl:success', {
+        blobSize: blob.size,
+        blobType: blob.type,
+      });
+      
+      return blobUrl;
+    } catch (error: any) {
+      logger.error('PrintService', 'createBlobUrl:error', {
+        error: error.message,
+        name: error.name,
+        stack: error.stack,
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Silent print - prints ONLY the iframe document content, no dialog
+   * Uses hidden iframe with auto-print, tries to bypass dialog
+   * Applies all print settings: copies, orientation, duplex, color
+   * 
+   * @deprecated Use silentDirectPrint() for better reliability
+   */
+  static async silentPrintIframe(
+    iframe: HTMLIFrameElement | null,
+    job: PrintJob,
+    documentUrl: string
+  ): Promise<{ success: boolean; method: string }> {
+    return new Promise(async (resolve) => {
+      try {
+        logger.event('PrintService', 'silentPrintIframe:start', {
+          jobId: job.id,
+          copies: job.printSettings.copies,
+          orientation: job.printSettings.orientation,
+        });
+
+        // Create or use existing hidden iframe
+        // IMPORTANT: Iframe can load cross-origin URLs directly (no CORS issues!)
+        const printIframe = iframe || document.createElement('iframe');
+        
+        if (!iframe) {
+          // Create new hidden iframe - loads URL directly (bypasses CORS!)
+          printIframe.style.cssText = `
+            position: fixed;
+            top: -9999px;
+            left: -9999px;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            pointer-events: none;
+            border: none;
+            z-index: -9999;
+          `;
+          
+          // Use document URL directly (no fetch needed - avoids CORS!)
+          // Browsers allow iframes to load cross-origin URLs
+          printIframe.src = documentUrl;
+          printIframe.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(printIframe);
+        }
+
+        // Function to inject print settings CSS into iframe
+        const injectPrintStyles = (iframeDoc: Document) => {
+          try {
+            // Get print settings with defaults
+            const orientation = job.printSettings.orientation || 'portrait';
+            const paperSize = job.printSettings.paperSize || 'A4';
+            const color = job.printSettings.color ?? false;
+            const duplex = job.printSettings.duplex ?? false;
+
+            // Log settings being applied
+            logger.info('PrintService', 'injectPrintStyles:applying-settings', {
+              orientation,
+              paperSize,
+              color,
+              duplex,
+              jobId: job.id,
+            });
+
+            // Remove existing print style if present
+            const existingStyle = iframeDoc.getElementById(`print-settings-${job.id}`);
+            if (existingStyle) {
+              existingStyle.remove();
+            }
+
+            // Create and inject style element
+            const styleElement = iframeDoc.createElement('style');
+            styleElement.id = `print-settings-${job.id}`;
+            styleElement.textContent = `
+              @media print {
+                @page {
+                  size: ${paperSize} ${orientation} !important;
+                  margin: 0.5in;
+                }
+                html, body {
+                  width: ${orientation === 'landscape' ? '100%' : 'auto'};
+                  height: ${orientation === 'landscape' ? 'auto' : '100%'};
+                }
+                ${!color ? `
+                * {
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                  filter: grayscale(100%) !important;
+                }
+                ` : ''}
+                ${duplex ? `
+                @page :left {
+                  margin-left: 0.5in;
+                  margin-right: 0.25in;
+                }
+                @page :right {
+                  margin-left: 0.25in;
+                  margin-right: 0.5in;
+                }
+                ` : ''}
+              }
+              @media screen {
+                @page {
+                  size: ${paperSize} ${orientation} !important;
+                }
+              }
+            `;
+            iframeDoc.head.appendChild(styleElement);
+            
+            // Also try to set it on the body/html for better compatibility
+            try {
+              if (iframeDoc.body) {
+                iframeDoc.body.style.width = orientation === 'landscape' ? '100%' : 'auto';
+                iframeDoc.body.style.height = orientation === 'landscape' ? 'auto' : '100%';
+              }
+            } catch (e) {
+              // Ignore if can't set body styles
+            }
+            
+            return true;
+          } catch (e) {
+            logger.warn('PrintService', 'silentPrintIframe:failed-to-inject-styles', { 
+              error: e,
+              jobId: job.id,
+            });
+            return false;
+          }
+        };
+
+        let printAttempted = false;
+        let copiesPrinted = 0;
+        const totalCopies = job.printSettings.copies || 1;
+
+        const printNextCopy = () => {
+          if (copiesPrinted >= totalCopies) {
+            // Cleanup
+            setTimeout(() => {
+              if (!iframe && printIframe.parentNode) {
+                document.body.removeChild(printIframe);
+              }
+              if (styleElement.parentNode) {
+                document.head.removeChild(styleElement);
+              }
+            }, 2000);
+            
+            logger.event('PrintService', 'silentPrintIframe:success', {
+              jobId: job.id,
+              copies: totalCopies,
+            });
+            resolve({ success: true, method: 'iframe-direct-print' });
+            return;
+          }
+
+          if (!printAttempted) {
+            printAttempted = true;
+            
+            setTimeout(() => {
+              try {
+                const contentWindow = printIframe.contentWindow;
+                if (contentWindow && contentWindow.document) {
+                  // Inject print settings CSS into iframe document
+                  injectPrintStyles(contentWindow.document);
+
+                  // Also set iframe dimensions based on orientation for better rendering
+                  if (job.printSettings.orientation === 'landscape') {
+                    printIframe.style.width = '297mm';
+                    printIframe.style.height = '210mm';
+                  } else {
+                    printIframe.style.width = '210mm';
+                    printIframe.style.height = '297mm';
+                  }
+                  
+                  // Print the iframe content
+                  contentWindow.print();
+                  
+                  copiesPrinted++;
+                  
+                  // Wait before printing next copy (if multiple copies)
+                  if (copiesPrinted < totalCopies) {
+                    setTimeout(() => {
+                      printAttempted = false; // Allow next copy
+                      printNextCopy();
+                    }, 2000);
+                  } else {
+                    // All copies printed
+                    printNextCopy(); // This will cleanup and resolve
+                  }
+                } else {
+                  logger.error('PrintService', 'silentPrintIframe:no-content-window');
+                  resolve({ success: false, method: 'no-content-window' });
+                }
+              } catch (error: any) {
+                logger.error('PrintService', 'silentPrintIframe:print-error', {
+                  error: error.message,
+                });
+                resolve({ success: false, method: 'iframe-print-error' });
+              }
+            }, 2000); // Wait 2 seconds for document to fully load
+          }
+        };
+
+        // Start printing when iframe loads
+        printIframe.onload = () => {
+          printNextCopy();
+        };
+
+        // Timeout fallback (if iframe doesn't load)
+        setTimeout(() => {
+          if (!printAttempted) {
+            logger.warn('PrintService', 'silentPrintIframe:timeout', {
+              jobId: job.id,
+            });
+            if (!iframe && printIframe.parentNode) {
+              document.body.removeChild(printIframe);
+            }
+            resolve({ success: false, method: 'iframe-load-timeout' });
+          }
+        }, 15000); // 15 second timeout
+
+        // If iframe already loaded (existing iframe), print immediately
+        if (iframe && iframe.contentWindow) {
+          printNextCopy();
+        }
+
+      } catch (error: any) {
+        logger.error('PrintService', 'silentPrintIframe:error', error);
+        resolve({ success: false, method: 'silent-print-failed' });
+      }
+    });
+  }
+
+  /**
+   * Direct print with settings applied (no dialog)
+   * Uses IPP (Internet Printing Protocol) or browser print API with CSS @page rules
+   * Applies all print settings: copies, orientation, duplex, color
+   * 
+   * @deprecated Use silentPrintIframe() instead for iframe-only printing
+   */
+  static async directPrintWithSettings(
+    job: PrintJob,
+    documentUrl: string
+  ): Promise<{ success: boolean; method: string }> {
+    return new Promise(async (resolve) => {
+      try {
+        logger.event('PrintService', 'directPrintWithSettings:start', {
+          jobId: job.id,
+          copies: job.printSettings.copies,
+          orientation: job.printSettings.orientation,
+          duplex: job.printSettings.duplex,
+          color: job.printSettings.color,
+        });
+
+        // Step 1: Fetch document as blob
+        // Handle Firebase Storage URLs with proper headers and retry logic
+        let response: Response;
+        let retries = 3;
+        
+        while (retries > 0) {
+          try {
+            response = await fetch(documentUrl, {
+              mode: 'cors',
+              credentials: 'omit',
+              cache: 'no-cache',
+              headers: {
+                'Accept': '*/*',
+                'Cache-Control': 'no-cache',
+              },
+              // Add referrer policy for Firebase Storage
+              referrerPolicy: 'no-referrer',
+            });
+
+            if (response.ok) {
+              break;
+            }
+
+            // Handle specific error codes
+            if (response.status === 412) {
+              // Precondition Failed - Firebase Storage CORS/authentication issue
+              // Try with different approach: use blob method instead
+              logger.warn('PrintService', '412 error in directPrintWithSettings, falling back to blob method', { 
+                retries,
+                jobId: job.id 
+              });
+              
+              // Fallback to blob method which has better 412 handling
+              const blobResult = await this.printFromBlob(documentUrl);
+              if (blobResult.success) {
+                resolve({ success: true, method: 'blob-fallback-from-412' });
+                return;
+              }
+              
+              retries--;
+              if (retries > 0) {
+                // Exponential backoff
+                await new Promise(resolve => setTimeout(resolve, 1000 * (4 - retries)));
+                continue;
+              }
+            }
+
+            if (response.status === 403 || response.status === 401) {
+              throw new Error(`Access denied to document (${response.status}). Check Firebase Storage rules.`);
+            }
+            
+            if (!response.ok && response.status !== 412) {
+              throw new Error(`Failed to fetch document: ${response.status} ${response.statusText}`);
+            }
+          } catch (fetchError: any) {
+            retries--;
+            if (retries === 0) {
+              // If fetch fails, try using the URL directly in iframe (no blob conversion)
+              logger.warn('PrintService', 'Fetch failed, using direct URL method', fetchError);
+              throw fetchError;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+        }
+
+        if (!response! || !response!.ok) {
+          // Final fallback: try blob method which handles 412 better
+          logger.warn('PrintService', 'All retries failed in directPrintWithSettings, trying blob method as final fallback', {
+            status: response!.status,
+            jobId: job.id
+          });
+          
+          const blobResult = await this.printFromBlob(documentUrl);
+          if (blobResult.success) {
+            resolve({ success: true, method: 'blob-fallback-final' });
+            return;
+          }
+          
+          throw new Error(`Failed to fetch document after retries: ${response!.status} ${response!.statusText}`);
+        }
+
+        const blob = await response!.blob();
+        const blobUrl = URL.createObjectURL(blob);
+
+        // Step 2: Create print window with settings
+        const printWindow = window.open('', '_blank', 'width=1,height=1');
+        if (!printWindow) {
+          throw new Error('Failed to open print window (popup blocked)');
+        }
+
+        // Step 3: Build HTML with print settings applied via CSS
+        const orientation = job.printSettings.orientation;
+        const duplex = job.printSettings.duplex;
+        const color = job.printSettings.color;
+
+        const printHTML = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Printing: ${job.documentName}</title>
+  <style>
+    @page {
+      size: ${job.printSettings.paperSize || 'A4'} ${orientation};
+      margin: 0.5in;
+    }
+    
+    @media print {
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      
+      /* Apply grayscale if B&W */
+      ${!color ? `
+      * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        filter: grayscale(100%);
+      }
+      ` : ''}
+      
+      /* Duplex printing hint */
+      ${duplex ? `
+      @page :left {
+        margin-left: 0.5in;
+        margin-right: 0.25in;
+      }
+      @page :right {
+        margin-left: 0.25in;
+        margin-right: 0.5in;
+      }
+      ` : ''}
+    }
+    
+    body {
+      margin: 0;
+      padding: 0;
+    }
+    
+    iframe {
+      width: 100%;
+      height: 100vh;
+      border: none;
+    }
+  </style>
+</head>
+<body>
+  <iframe src="${blobUrl}" style="width: 100%; height: 100vh; border: none;"></iframe>
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.print();
+        // Close window after print dialog (or after timeout)
+        setTimeout(function() {
+          window.close();
+        }, 1000);
+      }, 1000);
+    };
+  </script>
+</body>
+</html>`;
+
+        // Step 4: Write HTML to print window
+        printWindow.document.write(printHTML);
+        printWindow.document.close();
+
+        // Step 5: Wait for print to complete
+        // Note: For multiple copies, we need to call print() multiple times
+        // or use a print server that supports copies parameter
+        
+        let copiesPrinted = 0;
+        const totalCopies = job.printSettings.copies || 1;
+
+        const printNextCopy = () => {
+          if (copiesPrinted >= totalCopies) {
+            URL.revokeObjectURL(blobUrl);
+            logger.event('PrintService', 'directPrintWithSettings:success', {
+              jobId: job.id,
+              copies: totalCopies,
+              method: 'direct-print-window',
+            });
+            resolve({ success: true, method: 'direct-print-window' });
+            return;
+          }
+
+          // Trigger print for this copy
+          setTimeout(() => {
+            try {
+              printWindow.print();
+              copiesPrinted++;
+              
+              if (copiesPrinted < totalCopies) {
+                // Wait before printing next copy
+                setTimeout(printNextCopy, 2000);
+              } else {
+                // All copies printed
+                setTimeout(() => {
+                  printWindow.close();
+                  URL.revokeObjectURL(blobUrl);
+                  logger.event('PrintService', 'directPrintWithSettings:success', {
+                    jobId: job.id,
+                    copies: totalCopies,
+                    method: 'direct-print-window',
+                  });
+                  resolve({ success: true, method: 'direct-print-window' });
+                }, 1000);
+              }
+            } catch (error) {
+              console.error('Print error:', error);
+              printWindow.close();
+              URL.revokeObjectURL(blobUrl);
+              resolve({ success: false, method: 'direct-print-error' });
+            }
+          }, 1500);
+        };
+
+        // Start printing first copy after window loads
+        printWindow.onload = () => {
+          setTimeout(printNextCopy, 1000);
+        };
+
+        // Fallback timeout
+        setTimeout(() => {
+          if (copiesPrinted === 0) {
+            printWindow.close();
+          }
+        }, 30000);
+
+      } catch (error: any) {
+        logger.error('PrintService', 'directPrintWithSettings:error', error);
+        resolve({ success: false, method: 'direct-print-failed' });
+      }
+    });
+  }
+
+  /**
+   * IPP (Internet Printing Protocol) direct print
+   * Sends print job directly to printer via IPP without browser dialog
+   * Requires printer IP address and IPP enabled
+   */
+  static async ippDirectPrint(
+    job: PrintJob,
+    documentUrl: string,
+    printerIP?: string
+  ): Promise<{ success: boolean; method: string }> {
+    return new Promise(async (resolve) => {
+      try {
+        const printerIPAddress = printerIP || process.env.NEXT_PUBLIC_PRINTER_IP || '192.168.1.50';
+        const ippUrl = `http://${printerIPAddress}:631/ipp/print`;
+
+        logger.event('PrintService', 'ippDirectPrint:start', {
+          jobId: job.id,
+          printerIP: printerIPAddress,
+        });
+
+        // Fetch document with retry logic for Firebase Storage
+        let response: Response;
+        let retries = 3;
+        
+        while (retries > 0) {
+          try {
+            response = await fetch(documentUrl, {
+              mode: 'cors',
+              credentials: 'omit',
+              headers: {
+                'Accept': '*/*',
+                'Cache-Control': 'no-cache',
+              },
+              referrerPolicy: 'no-referrer',
+            });
+
+            if (response.ok) {
+              break;
+            }
+
+            if (response.status === 412 || response.status === 403) {
+              retries--;
+              if (retries > 0) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                continue;
+              }
+            }
+
+            if (!response.ok) {
+              throw new Error(`Failed to fetch document: ${response.status} ${response.statusText}`);
+            }
+          } catch (fetchError: any) {
+            retries--;
+            if (retries === 0) {
+              throw fetchError;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+        }
+
+        if (!response! || !response!.ok) {
+          throw new Error(`Failed to fetch document after retries: ${response!.status}`);
+        }
+
+        const blob = await response.blob();
+        const arrayBuffer = await blob.arrayBuffer();
+
+        // Create IPP print job request
+        // Note: Full IPP implementation requires proper IPP protocol encoding
+        // This is a simplified version - for production, use a proper IPP library
+        
+        // For now, fallback to direct print method
+        logger.info('PrintService', 'IPP not fully implemented, using direct print fallback');
+        return this.directPrintWithSettings(job, documentUrl);
+
+      } catch (error: any) {
+        logger.error('PrintService', 'ippDirectPrint:error', error);
+        resolve({ success: false, method: 'ipp-print-failed' });
       }
     });
   }

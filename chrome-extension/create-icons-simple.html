@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Create Extension Icons</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .icon-preview {
+            display: inline-block;
+            margin: 10px;
+            text-align: center;
+        }
+        canvas {
+            border: 1px solid #ccc;
+            margin: 5px;
+        }
+        button {
+            padding: 10px 20px;
+            background: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #2563eb;
+        }
+        .instructions {
+            background: #f3f4f6;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>VPrint Extension Icon Generator</h1>
+    
+    <div class="instructions">
+        <h3>Instructions:</h3>
+        <ol>
+            <li>Click each "Download" button below to save the icon</li>
+            <li>Save them in the <code>icons</code> folder with these exact names:
+                <ul>
+                    <li><code>icon16.png</code></li>
+                    <li><code>icon48.png</code></li>
+                    <li><code>icon128.png</code></li>
+                </ul>
+            </li>
+            <li>Then reload your extension in Chrome</li>
+        </ol>
+    </div>
+
+    <div id="icons"></div>
+
+    <script>
+        function createIcon(size) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            
+            // Blue background
+            ctx.fillStyle = '#3b82f6';
+            ctx.fillRect(0, 0, size, size);
+            
+            // Printer body (white)
+            const margin = size / 8;
+            const printerWidth = size - (margin * 2);
+            const printerHeight = printerWidth * 0.7;
+            const printerY = margin + printerHeight / 3;
+            
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = '#1e3a8a';
+            ctx.lineWidth = Math.max(1, size / 32);
+            ctx.fillRect(margin, printerY, printerWidth, printerHeight);
+            ctx.strokeRect(margin, printerY, printerWidth, printerHeight);
+            
+            // Printer tray
+            const trayHeight = size / 16;
+            const trayY = printerY + printerHeight;
+            ctx.fillStyle = '#e5e7eb';
+            ctx.fillRect(margin, trayY, printerWidth, trayHeight);
+            ctx.strokeRect(margin, trayY, printerWidth, trayHeight);
+            
+            // Paper coming out
+            const paperHeight = size / 8;
+            const paperX = margin + printerWidth / 3;
+            const paperWidth = printerWidth / 3;
+            ctx.fillStyle = 'white';
+            ctx.fillRect(paperX, printerY - paperHeight, paperWidth, paperHeight);
+            ctx.strokeRect(paperX, printerY - paperHeight, paperWidth, paperHeight);
+            
+            return canvas;
+        }
+        
+        function downloadIcon(size, filename) {
+            const canvas = createIcon(size);
+            const link = document.createElement('a');
+            link.download = filename;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+        
+        // Create preview and download buttons
+        const sizes = [16, 48, 128];
+        const container = document.getElementById('icons');
+        
+        sizes.forEach(size => {
+            const div = document.createElement('div');
+            div.className = 'icon-preview';
+            
+            const canvas = createIcon(size);
+            div.appendChild(canvas);
+            
+            const label = document.createElement('div');
+            label.textContent = `${size}x${size}`;
+            label.style.marginTop = '5px';
+            div.appendChild(label);
+            
+            const button = document.createElement('button');
+            button.textContent = 'Download';
+            button.onclick = () => downloadIcon(size, `icon${size}.png`);
+            div.appendChild(button);
+            
+            container.appendChild(div);
+        });
+    </script>
+</body>
+</html>
+

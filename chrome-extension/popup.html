@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>VPrint Kiosk Printer</title>
+  <style>
+    body {
+      width: 350px;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 0;
+    }
+    h2 {
+      margin: 0 0 16px 0;
+      font-size: 18px;
+      color: #1e3a8a;
+    }
+    .status {
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .status.connected {
+      background: #d1fae5;
+      color: #065f46;
+      border: 1px solid #10b981;
+    }
+    .status.disconnected {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #ef4444;
+    }
+    .status.printing {
+      background: #dbeafe;
+      color: #1e40af;
+      border: 1px solid #3b82f6;
+    }
+    .printer-list {
+      margin: 16px 0;
+    }
+    .printer-item {
+      padding: 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .printer-item:hover {
+      background: #f9fafb;
+      border-color: #3b82f6;
+    }
+    .printer-item.selected {
+      background: #eff6ff;
+      border-color: #3b82f6;
+      border-width: 2px;
+    }
+    .printer-name {
+      font-weight: 600;
+      color: #111827;
+      margin-bottom: 4px;
+    }
+    .printer-status {
+      font-size: 12px;
+      color: #6b7280;
+    }
+    .button {
+      width: 100%;
+      padding: 10px;
+      background: #3b82f6;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    .button:hover {
+      background: #2563eb;
+    }
+    .button:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    .loading {
+      text-align: center;
+      padding: 20px;
+      color: #6b7280;
+    }
+    .error {
+      padding: 12px;
+      background: #fee2e2;
+      color: #991b1b;
+      border-radius: 8px;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+  </style>
+</head>
+<body>
+  <h2>🖨️ VPrint Kiosk Printer</h2>
+  
+  <div id="status" class="status disconnected">Checking printer status...</div>
+  <div id="error" class="error" style="display: none;"></div>
+  
+  <div id="loading" class="loading">Loading printers...</div>
+  <div id="printerList" class="printer-list" style="display: none;"></div>
+  
+  <button id="refreshBtn" class="button">Refresh Printers</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>
+
+

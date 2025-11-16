@@ -8,7 +8,10 @@ import { useKioskStore } from '@/lib/store';
 import { PrintService } from '@/lib/printService';
 import { KioskService } from '@/lib/kioskService';
 import { PrintJob } from '@/lib/types';
-import { playSound } from '@/lib/utils';
+import { playSound, logger } from '@/lib/utils';
+import { PrinterStatusService } from '@/lib/printerStatusService';
+import PrintSettings from './PrintSettings';
+import { Button } from './ui/button';
 
 const KIOSK_ID = process.env.NEXT_PUBLIC_KIOSK_ID || 'KIOSK_001';
 
@@ -40,6 +43,11 @@ export default function PrintingStatus({ job }: Props) {
   }, [job.documents]);
   
   const [printedDocuments, setPrintedDocuments] = useState<Set<number>>(initialPrintedDocs);
+  
+  // Editable print settings state (initialized from job settings)
+  const [printSettings, setPrintSettings] = useState<PrintJob['printSettings']>(job.printSettings);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ratingRef = useRef<HTMLDivElement>(null);
   const { setCurrentJob, setPrinterStatus } = useKioskStore();
@@ -76,27 +84,145 @@ export default function PrintingStatus({ job }: Props) {
     }
   }, [isCurrentDocumentPrinted, unprintedCount, availableDocuments, printedDocuments]);
 
-  // Get settings from job (read-only)
-  const layout = job.printSettings.orientation || 'portrait';
-  const colorMode = job.printSettings.color ? 'Color' : 'B/W';
-  const printType = job.printSettings.duplex ? 'Duplex' : 'Single';
-  const copies = job.printSettings.copies || 1;
+  // Update print settings helper
+  const updatePrintSetting = async <K extends keyof PrintJob['printSettings']>(
+    key: K,
+    value: PrintJob['printSettings'][K]
+  ) => {
+    const newSettings = { ...printSettings, [key]: value };
+    setPrintSettings(newSettings);
+    
+    // If orientation changes, reset document loaded state to reload preview
+    if (key === 'orientation') {
+      setDocumentLoaded(false);
+    }
+    
+    // Save to Firestore
+    setIsSavingSettings(true);
+    try {
+      await PrintService.updatePrintSettings(job.id, newSettings);
+      // Update job in store to reflect changes
+      setCurrentJob({ ...job, printSettings: newSettings });
+    } catch (error) {
+      console.error('Failed to update print settings:', error);
+      // Revert on error
+      setPrintSettings(printSettings);
+      toast.error('Failed to save print settings');
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
 
-  // Helper function to get PDF URL with toolbar disabled (aligned with printing_kiosk implementation)
-  const getPreviewUrl = (url: string): string => {
+  // Derived values for display
+  const layout = printSettings.orientation || 'portrait';
+  const colorMode = printSettings.color ? 'Color' : 'B/W';
+  const printType = printSettings.duplex ? 'Duplex' : 'Single';
+  const copies = printSettings.copies || 1;
+
+  // Helper function to get PDF URL with toolbar disabled and orientation-based view
+  // Updated to reflect current print settings (orientation)
+  const getPreviewUrl = (url: string, page?: number): string => {
+    const viewParam = printSettings.orientation === 'landscape' ? 'FitV' : 'FitH';
+    const pageParam = page ? `page=${page}&` : '';
+    
     // If it's a Google Docs Viewer URL, modify it
     if (url.includes('docs.google.com/viewer')) {
       return url.includes('embedded=true') 
         ? url.replace(/embedded=[^&]*/, 'embedded=true&toolbar=0&navpanes=0&statusbar=0')
         : `${url}${url.includes('?') ? '&' : '?'}embedded=true&toolbar=0&navpanes=0&statusbar=0`;
     }
-    // For direct PDF URLs, add parameters to disable toolbar and status bar, enable scrolling, and fit horizontally
-    // Using same approach as printing_kiosk: toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1
+    // For direct PDF URLs, add parameters to disable toolbar and status bar, enable scrolling, and fit based on orientation
+    // Using same approach as printing_kiosk: toolbar=0&statusbar=0&navpanes=0&view=FitH/FitV&scrollbar=1
     if (url.toLowerCase().endsWith('.pdf')) {
-      return `${url}#toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1`;
+      return `${url}#${pageParam}toolbar=0&statusbar=0&navpanes=0&view=${viewParam}&scrollbar=1`;
     }
     // For Firebase Storage or other URLs, try to disable toolbar and status bar
-    return `${url}#toolbar=0&statusbar=0&navpanes=0&view=FitH&scrollbar=1`;
+    return `${url}#${pageParam}toolbar=0&statusbar=0&navpanes=0&view=${viewParam}&scrollbar=1`;
+  };
+
+  // Get print-ready URL with all settings applied (for iframe printing)
+  const getPrintUrl = (url: string): string => {
+    // Add print settings to URL for cross-origin iframes
+    const orientation = printSettings.orientation;
+    const params = new URLSearchParams();
+    params.set('print', 'true');
+    params.set('orientation', orientation);
+    params.set('grayscale', (!printSettings.color).toString());
+    params.set('duplex', printSettings.duplex.toString());
+    
+    if (url.includes('?')) {
+      return `${url}&${params.toString()}`;
+    }
+    return `${url}?${params.toString()}`;
+  };
+
+  // Check if document is PDF or image
+  const isPdf = useMemo(() => {
+    const url = currentDocument.url.toLowerCase();
+    return url.endsWith('.pdf') || url.includes('application/pdf');
+  }, [currentDocument.url]);
+
+  const isImage = useMemo(() => {
+    const url = currentDocument.url.toLowerCase();
+    return url.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/);
+  }, [currentDocument.url]);
+
+  // Get total pages for preview
+  const totalPagesForPreview = currentDocument.pages || 1;
+  const [previewPage, setPreviewPage] = useState(1);
+  
+  // Ensure page is within bounds
+  const effectivePage = Math.min(Math.max(1, previewPage), totalPagesForPreview);
+
+  // Grayscale filter (always applied since color is not available)
+  const grayscale = 'grayscale(1)';
+
+  // Container style with aspect ratio based on orientation
+  const containerStyle: React.CSSProperties = {
+    aspectRatio: printSettings.orientation === 'landscape' ? 297 / 210 : 210 / 297, // A4 ratio
+    width: '100%',
+    maxWidth: '100%',
+    margin: '0 auto',
+  };
+
+  // Content style with grayscale filter
+  const contentStyle: React.CSSProperties = {
+    width: '100%',
+    height: '100%',
+    objectFit: 'contain',
+    filter: grayscale,
+  };
+
+  // Render single preview (for PDF or image)
+  const renderSinglePreview = (url: string, page?: number) => {
+    if (isPdf) {
+      return (
+        <iframe
+          title={`preview-${currentDocument.name}-${page || effectivePage}`}
+          src={getPreviewUrl(url, page || effectivePage)}
+          style={{ ...contentStyle, border: '0' }}
+          className="w-full h-full"
+        />
+      );
+    } else if (isImage) {
+      return (
+        <img
+          src={url}
+          alt={currentDocument.name}
+          style={contentStyle}
+          className="w-full h-full object-contain"
+        />
+      );
+    }
+    // Fallback for other file types
+    return (
+      <iframe
+        title={`preview-${currentDocument.name}`}
+        src={url}
+        style={{ ...contentStyle, border: '0' }}
+        className="w-full h-full"
+      />
+    );
   };
 
   // Countdown timer for printing
@@ -199,50 +325,89 @@ export default function PrintingStatus({ job }: Props) {
         });
       }, 500);
       
-      // Trigger print using blob method (best for cross-origin PDFs)
-      // This fetches the PDF, creates a blob URL, and prints from hidden iframe
-      toast.info('Preparing document for printing...', {
+      // Use fetched print settings from job (users cannot change in kiosk mode)
+      // IMPORTANT: Always use job.printSettings, not local state
+      const jobPrintSettings = job.printSettings;
+      
+      // Log settings being used for debugging
+      console.log('Printing with settings:', {
+        copies: jobPrintSettings.copies,
+        orientation: jobPrintSettings.orientation,
+        color: jobPrintSettings.color,
+        duplex: jobPrintSettings.duplex,
+        paperSize: jobPrintSettings.paperSize,
+      });
+      
+      // Direct print with settings applied (no dialog, automatic)
+      toast.info(`Printing with ${jobPrintSettings.orientation} orientation, ${jobPrintSettings.copies} copy(ies)...`, {
         duration: 2000,
       });
       
-      const printResult = await PrintService.printFromPreview(iframeRef.current, currentDocument.url);
+      // Create a job object with current document for printing
+      const printJob: PrintJob = {
+        ...job,
+        documentUrl: currentDocument.url,
+        documentName: currentDocument.name,
+        printSettings: {
+          ...jobPrintSettings, // Use original settings from payment
+          // Ensure all settings are explicitly set
+          copies: jobPrintSettings.copies || 1,
+          orientation: jobPrintSettings.orientation || 'portrait',
+          color: jobPrintSettings.color ?? false,
+          duplex: jobPrintSettings.duplex ?? false,
+          paperSize: jobPrintSettings.paperSize || 'A4',
+        },
+      };
       
-      if (printResult.success) {
-        // Print dialog should have appeared - wait for user to complete printing
-        const methodName = printResult.method === 'blob-iframe' 
-          ? 'Document ready for printing' 
-          : 'Print dialog opened';
-        
-        toast.success(methodName + '. Please complete printing.', {
-          duration: 3000,
-        });
-        
-        // Wait a bit for print dialog to appear and user to print
-        setTimeout(async () => {
-          if (progressInterval) clearInterval(progressInterval);
-          
-          // Mark this document as printed
-          setPrintedDocuments(prev => {
-            const newSet = new Set(prev);
-            newSet.add(selectedDocumentIndex);
-            return newSet;
+      // Silent Direct Print - Smooth automated flow
+      // Prints ONLY the document (not page) with all settings, fully automated
+      const printResult = await PrintService.silentDirectPrint(
+        printJob,
+        currentDocument.url
+      );
+      
+        if (printResult.success) {
+          // Silent direct print initiated - smooth automated flow
+          toast.success('Printing document...', {
+            duration: 1500,
           });
-          
-          // Update document in job if it has documents array
-          if (job.documents && job.documents.length > 0) {
-            job.documents[selectedDocumentIndex].printed = true;
-            job.documents[selectedDocumentIndex].printedAt = new Date();
-          }
-          
-          // Log print activity
-          await KioskService.logActivity(KIOSK_ID, 'print_triggered', { 
-            jobId: job.id,
-            documentIndex: selectedDocumentIndex,
-            documentName: currentDocument.name,
-            printMethod: printResult.method
-          });
-          
-          playSound('success');
+
+          // Log successful print start
+          await PrinterStatusService.logPrintSuccess(
+            KIOSK_ID,
+            job.id,
+            {
+              copies: job.printSettings.copies,
+              pages: currentDocument.pages,
+            }
+          );
+
+          // Wait a bit for print dialog to appear and user to print
+          setTimeout(async () => {
+            if (progressInterval) clearInterval(progressInterval);
+
+            // Mark this document as printed
+            setPrintedDocuments(prev => {
+              const newSet = new Set(prev);
+              newSet.add(selectedDocumentIndex);
+              return newSet;
+            });
+
+            // Update document in job if it has documents array
+            if (job.documents && job.documents.length > 0) {
+              job.documents[selectedDocumentIndex].printed = true;
+              job.documents[selectedDocumentIndex].printedAt = new Date();
+            }
+
+            // Log print activity
+            await KioskService.logActivity(KIOSK_ID, 'print_triggered', {
+              jobId: job.id,
+              documentIndex: selectedDocumentIndex,
+              documentName: currentDocument.name,
+              printMethod: printResult.method
+            });
+
+            playSound('success');
           
           // Return to preview state instead of completed
           // This allows user to print other documents
@@ -278,41 +443,107 @@ export default function PrintingStatus({ job }: Props) {
               }, 5000);
             }, 10000); // 10 seconds delay before marking as completed
           }
-        }, 15000); // Give user 15 seconds to complete printing
+        }, 5000); // Wait 5 seconds for print to complete
       } else {
         // Print failed - show helpful message
         if (progressInterval) clearInterval(progressInterval);
         setStatus('preview'); // Return to preview state
         setProgress(60);
         
-        toast.error('Unable to print automatically. Please use your browser\'s print function (Ctrl+P or Cmd+P).', {
-          duration: 8000,
+        // If silent direct print fails, try iframe fallback
+        logger.warn('PrintService', 'Silent direct print failed, trying iframe fallback', {
+          method: printResult.method,
+          jobId: job.id
         });
         
-        await KioskService.logActivity(KIOSK_ID, 'print_failed', { 
+        const fallbackResult = await PrintService.silentPrintIframe(
+          iframeRef.current,
+          printJob,
+          currentDocument.url
+        );
+        
+        if (!fallbackResult.success) {
+          // Last resort: try direct print with settings
+          const lastResort = await PrintService.directPrintWithSettings(printJob, currentDocument.url);
+          
+          if (!lastResort.success) {
+            toast.error('Unable to print automatically. Please contact support.', {
+              duration: 5000,
+            });
+          }
+        }
+        
+        // Detect printer error type
+        const errorType = PrinterStatusService.detectPrinterError(
+          null,
+          printResult
+        );
+
+        // Log printer error
+        if (errorType) {
+          await PrinterStatusService.logPrinterError(
+            KIOSK_ID,
+            errorType,
+            `Print failed: ${printResult.method || 'unknown method'}`,
+            {
+              printJobId: job.id,
+              userId: job.userId,
+              error: printResult,
+            }
+          );
+        }
+
+        await KioskService.logActivity(KIOSK_ID, 'print_failed', {
           jobId: job.id,
-          errorMessage: `Print method failed: ${printResult.method}`
+          errorMessage: `Print method failed: ${printResult.method}`,
+          errorType,
         });
       }
     } catch (error) {
-      console.error('Print error:', error);
-      setStatus('failed');
-      await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
-      
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      await KioskService.logActivity(KIOSK_ID, 'print_failed', { 
-        jobId: job.id, 
-        errorMessage: errorMsg 
-      });
-      
-      playSound('error');
-      toast.error('Print failed. Please try again.');
-    }
+        console.error('Print error:', error);
+        setStatus('failed');
+        await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
+
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        
+        // Detect and log printer error
+        const errorType = PrinterStatusService.detectPrinterError(error);
+        if (errorType) {
+          await PrinterStatusService.logPrinterError(
+            KIOSK_ID,
+            errorType,
+            errorMsg,
+            {
+              printJobId: job.id,
+              userId: job.userId,
+              error,
+            }
+          );
+        }
+
+        await KioskService.logActivity(KIOSK_ID, 'print_failed', {
+          jobId: job.id,
+          errorMessage: errorMsg,
+          errorType,
+        });
+
+        playSound('error');
+        toast.error('Print failed. Please try again.');
+      }
   };
 
-  const handleDocumentLoad = () => {
+  const handleDocumentLoad = async () => {
     setDocumentLoaded(true);
     setProgress(100);
+    
+    // Smooth automated flow: Auto-print immediately when document loads
+    // Users have already paid with specific settings, so print directly
+    if (status === 'preview' && !isCurrentDocumentPrinted) {
+      // Small delay to ensure document is fully rendered, then auto-print
+      setTimeout(() => {
+        handlePrint();
+      }, 1500); // Slightly longer delay for better reliability
+    }
   };
 
   const getStatusIcon = () => {
@@ -362,12 +593,24 @@ export default function PrintingStatus({ job }: Props) {
       <div className="flex flex-col lg:flex-row gap-4 md:gap-6 h-[calc(100vh-120px)]">
         {/* Left Panel - Print Settings (1/3 width) */}
         <div className="w-full lg:w-1/3 flex flex-col">
-          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex-1 flex flex-col">
+          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex-1 flex flex-col overflow-y-auto">
             {/* Greeting */}
             <div className="mb-6">
-              <p className="text-lg md:text-xl font-semibold text-gray-800">
-                Hello, {job.userId ? job.userId.split('@')[0] || 'User' : 'User'}
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-lg md:text-xl font-semibold text-gray-800">
+                  Hello, {job.userId ? job.userId.split('@')[0] || 'User' : 'User'}
+                </p>
+                {isSavingSettings && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="flex items-center gap-2 text-xs text-gray-500"
+                  >
+                    <Clock className="w-3 h-3 animate-spin" />
+                    <span>Saving...</span>
+                  </motion.div>
+                )}
+              </div>
             </div>
 
             {/* Document Selector (if multiple documents) */}
@@ -381,6 +624,7 @@ export default function PrintingStatus({ job }: Props) {
                   onChange={(e) => {
                     setSelectedDocumentIndex(Number(e.target.value));
                     setDocumentLoaded(false); // Reset loaded state when changing document
+                    setPreviewPage(1); // Reset to first page
                   }}
                   className="w-full bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3 text-sm md:text-base text-gray-800 focus:outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20"
                 >
@@ -415,119 +659,64 @@ export default function PrintingStatus({ job }: Props) {
               </div>
             </div>
 
-            {/* Pages */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Pages</label>
-              <div className="bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3">
-                <p className="text-sm md:text-base text-gray-800">All pages</p>
-              </div>
-            </div>
-
-            {/* Copies */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Copies</label>
-              <div className="bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3 text-center">
-                <p className="text-lg font-semibold text-gray-800">{copies}</p>
-              </div>
-            </div>
-
-            {/* Layout: Portrait/Landscape */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Layout</label>
-              <div className="flex gap-2">
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    layout === 'portrait'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  Portrait
-                </div>
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    layout === 'landscape'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  Landscape
-                </div>
-              </div>
-            </div>
-
-            {/* Color: B/W */}
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Color</label>
-              <div className="flex gap-2">
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    colorMode === 'B/W'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  B/W
-                </div>
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    colorMode === 'Color'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  Color
-                </div>
-              </div>
-            </div>
-
-            {/* Type: Single / Duplex */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Type</label>
-              <div className="flex gap-2">
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    printType === 'Single'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  Single
-                </div>
-                <div
-                  className={`flex-1 py-3 px-4 rounded-lg border-2 font-semibold ${
-                    printType === 'Duplex'
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-gray-100 text-gray-500 border-gray-300'
-                  }`}
-                >
-                  Duplex
-                </div>
-              </div>
-            </div>
+            {/* Enhanced Print Settings Component (Read-Only for Kiosk) */}
+            <PrintSettings
+              job={job}
+              printSettings={printSettings}
+              currentDocument={currentDocument}
+              isSavingSettings={isSavingSettings}
+              isCurrentDocumentPrinted={isCurrentDocumentPrinted}
+              readOnly={true} // Kiosk mode: users cannot change settings
+            />
           </div>
 
-          {/* Start Printing Button - Below Left Panel */}
-          <motion.button
-            onClick={handlePrint}
-            disabled={!documentLoaded || status !== 'preview' || isCurrentDocumentPrinted}
-            whileHover={{ scale: documentLoaded && !isCurrentDocumentPrinted ? 1.02 : 1 }}
-            whileTap={{ scale: documentLoaded && !isCurrentDocumentPrinted ? 0.98 : 1 }}
-            className={`
-              w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl
-              border-2 transition-all shadow-lg
-              ${documentLoaded && status === 'preview' && !isCurrentDocumentPrinted
-                ? 'bg-[#1e3a8a] hover:bg-[#2563eb] border-[#1e3a8a] cursor-pointer'
-                : 'bg-gray-400 border-gray-400 cursor-not-allowed'
-              }
-            `}
-          >
-            {isCurrentDocumentPrinted 
-              ? '✓ Already Printed' 
-              : documentLoaded 
-                ? 'Start Printing' 
-                : 'Loading...'}
-          </motion.button>
+          {/* Auto-Printing Status - Below Left Panel */}
+          {status === 'printing' ? (
+            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl bg-[#1e3a8a] border-2 border-[#1e3a8a] text-center">
+              <div className="flex items-center justify-center gap-3">
+                <motion.div
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                  className="w-6 h-6 border-3 border-white border-t-transparent rounded-full"
+                />
+                Printing...
+              </div>
+            </div>
+          ) : isCurrentDocumentPrinted ? (
+            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-green-600 rounded-2xl bg-green-50 border-2 border-green-200 text-center">
+              ✓ Already Printed
+            </div>
+          ) : documentLoaded ? (
+            <motion.button
+              onClick={handlePrint}
+              disabled={status !== 'preview'}
+              whileHover={{ scale: status === 'preview' ? 1.02 : 1 }}
+              whileTap={{ scale: status === 'preview' ? 0.98 : 1 }}
+              className={`
+                w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl
+                border-2 transition-all shadow-lg
+                ${status === 'preview'
+                  ? 'bg-[#1e3a8a] hover:bg-[#2563eb] border-[#1e3a8a] cursor-pointer'
+                  : 'bg-gray-400 border-gray-400 cursor-not-allowed'
+                }
+              `}
+            >
+              Print Now
+            </motion.button>
+          ) : (
+            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-gray-600 rounded-2xl bg-gray-100 border-2 border-gray-300 text-center">
+              Loading Document...
+            </div>
+          )}
+          
+          {/* Info Message - Settings are from payment */}
+          {documentLoaded && !isCurrentDocumentPrinted && (
+            <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
+              <p className="text-xs md:text-sm text-blue-800 text-center">
+                ⓘ Print settings are from your payment. Please confirm print when dialog appears.
+              </p>
+            </div>
+          )}
           
           {/* Show message if all documents are printed */}
           {unprintedCount === 0 && availableDocuments.length > 1 && (
@@ -547,8 +736,8 @@ export default function PrintingStatus({ job }: Props) {
               Document preview
             </h2>
 
-            {/* PDF Preview Area - Scrollable */}
-            <div className="flex-1 relative bg-gray-50 rounded-lg border-2 border-gray-200" style={{ minHeight: '600px', height: 'calc(100vh - 250px)' }}>
+            {/* Enhanced Preview Area with Grayscale, Orientation, and Duplex Preview */}
+            <div className="flex-1 relative bg-gray-50 rounded-lg border-2 border-gray-200 overflow-auto" style={{ minHeight: '600px', height: 'calc(100vh - 250px)' }}>
               {!documentLoaded && (
                 <div className="absolute inset-0 flex items-center justify-center bg-gray-50 z-10">
                   <div className="text-center">
@@ -558,19 +747,86 @@ export default function PrintingStatus({ job }: Props) {
                 </div>
               )}
               
-              <iframe
-                ref={iframeRef}
-                src={getPreviewUrl(currentDocument.url)}
-                onLoad={handleDocumentLoad}
-                className="w-full h-full"
-                style={{ 
-                  border: 'none',
-                  display: 'block'
-                }}
-                title="Document Preview"
-                scrolling="yes"
-                key={selectedDocumentIndex} // Force reload when document changes
-              />
+              {/* Page Navigation (if multiple pages) */}
+              {totalPagesForPreview > 1 && (
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-lg border-2 border-gray-300 shadow-lg">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setPreviewPage(Math.max(1, previewPage - 1));
+                      setDocumentLoaded(false);
+                    }}
+                    disabled={previewPage <= 1}
+                  >
+                    ←
+                  </Button>
+                  <span className="text-sm font-semibold text-gray-700 min-w-[80px] text-center">
+                    Page {effectivePage} / {totalPagesForPreview}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setPreviewPage(Math.min(totalPagesForPreview, previewPage + 1));
+                      setDocumentLoaded(false);
+                    }}
+                    disabled={previewPage >= totalPagesForPreview}
+                  >
+                    →
+                  </Button>
+                </div>
+              )}
+
+              {/* Preview Container with Orientation-based Aspect Ratio */}
+              <div className="p-4 md:p-6 flex items-center justify-center min-h-full">
+                {printSettings.duplex && totalPagesForPreview > 1 ? (
+                  // Duplex Preview: Show 2 pages side-by-side
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl" style={containerStyle}>
+                    <div className="relative" style={containerStyle}>
+                      {renderSinglePreview(currentDocument.url, effectivePage)}
+                    </div>
+                    <div className="relative" style={containerStyle}>
+                      {renderSinglePreview(currentDocument.url, Math.min(effectivePage + 1, totalPagesForPreview))}
+                    </div>
+                  </div>
+                ) : (
+                  // Single Page Preview
+                  <div className="relative w-full" style={containerStyle}>
+                    {isPdf ? (
+                      <iframe
+                        ref={iframeRef}
+                        title={`preview-${currentDocument.name}-${effectivePage}`}
+                        src={getPreviewUrl(currentDocument.url, effectivePage)}
+                        onLoad={handleDocumentLoad}
+                        style={{ ...contentStyle, border: '0' }}
+                        className="w-full h-full"
+                        key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}`}
+                      />
+                    ) : isImage ? (
+                      <img
+                        ref={iframeRef as any}
+                        src={currentDocument.url}
+                        alt={currentDocument.name}
+                        onLoad={handleDocumentLoad}
+                        style={contentStyle}
+                        className="w-full h-full object-contain"
+                        key={`${selectedDocumentIndex}-${printSettings.orientation}`}
+                      />
+                    ) : (
+                      <iframe
+                        ref={iframeRef}
+                        title={`preview-${currentDocument.name}`}
+                        src={getPreviewUrl(currentDocument.url, effectivePage)}
+                        onLoad={handleDocumentLoad}
+                        style={{ ...contentStyle, border: '0' }}
+                        className="w-full h-full"
+                        key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}`}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

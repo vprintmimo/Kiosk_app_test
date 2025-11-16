@@ -1,5 +1,29 @@
 export type PrinterStatus = 'connected' | 'ready' | 'disconnected' | 'maintenance' | 'printing' | 'error';
 
+export type PrinterErrorType = 
+  | 'not_connected'
+  | 'print_failed'
+  | 'paper_jam'
+  | 'out_of_paper'
+  | 'low_paper'
+  | 'ink_low'
+  | 'ink_empty'
+  | 'cover_open'
+  | 'tray_missing'
+  | 'connection_timeout'
+  | 'unknown_error';
+
+export interface PrinterErrorDetails {
+  type: PrinterErrorType;
+  message: string;
+  severity: 'critical' | 'warning' | 'info';
+  paperRemaining?: number; // For low_paper errors (e.g., 50 out of 300)
+  paperTotal?: number; // Total paper capacity
+  timestamp: Date;
+  resolved?: boolean;
+  resolvedAt?: Date;
+}
+
 export interface DocumentFile {
   url: string;
   name: string;
@@ -87,4 +111,6 @@ export interface ActivityLog {
   type: 'info' | 'warning' | 'error' | 'success';
   details?: any;
   userId?: string;
+  category?: 'printer' | 'print_job' | 'system' | 'user' | 'maintenance';
+  printerError?: PrinterErrorDetails;
 }
