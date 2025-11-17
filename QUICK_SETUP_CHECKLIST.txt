@@ -1,0 +1,305 @@
+===============================================
+QUICK SETUP CHECKLIST - VPRINT + BROTHER PRINTER
+===============================================
+
+YOU HAVE:
+✓ Lenovo Tab M9
+✓ Brother HL-L5210DN
+✓ Brother Print Service Plugin (installed)
+
+LET'S GET IT WORKING!
+
+===============================================
+STEP 1: INSTALL VPRINT APP ON TABLET
+===============================================
+
+EASIEST WAY (USB):
+1. [ ] Enable USB debugging on tablet:
+       Settings → About → Tap "Build number" 7x
+       → Developer options → USB debugging → ON
+
+2. [ ] Connect tablet to computer (USB cable)
+
+3. [ ] On computer:
+       cd "F:\vprint\website\printing kiosk lockdown"
+       adb install android/app/build/outputs/apk/debug/app-debug.apk
+
+4. [ ] Should see "Success"
+
+5. [ ] On tablet: VPrint Kiosk app now in app drawer
+
+===============================================
+STEP 2: CONNECT PRINTER TO WIFI
+===============================================
+
+ON PRINTER:
+1. [ ] Press "Menu" button
+2. [ ] Navigate: Network → WLAN → Setup Wizard
+3. [ ] Select your WiFi network
+4. [ ] Enter WiFi password
+5. [ ] Wait for "Connected" message
+6. [ ] Press "Go" button 6 times → prints network config
+7. [ ] Write down IP address: ___________________
+
+ON TABLET:
+8. [ ] Settings → WiFi
+9. [ ] Connect to SAME WiFi as printer
+10. [ ] Verify connected
+
+===============================================
+STEP 3: ENABLE BROTHER PRINT SERVICE
+===============================================
+
+ON TABLET:
+1. [ ] Settings → Connected devices
+2. [ ] Connection preferences → Printing
+3. [ ] Find: "Brother Print Service Plugin"
+4. [ ] Toggle ON (enable it)
+5. [ ] Wait 10 seconds
+6. [ ] Should show: "Brother HL-L5210DN"
+7. [ ] Status: "Idle" or "Ready"
+
+IF PRINTER DOESN'T APPEAR:
+8. [ ] Tap "Add printer"
+9. [ ] Add by IP address
+10. [ ] Enter IP from Step 2.7
+11. [ ] Tap "Add"
+
+===============================================
+STEP 4: TEST SYSTEM PRINT
+===============================================
+
+BEFORE TESTING VPRINT APP:
+1. [ ] Open Chrome browser
+2. [ ] Go to google.com
+3. [ ] Menu (⋮) → Share → Print
+4. [ ] Should show: Brother HL-L5210DN
+5. [ ] Select printer
+6. [ ] Tap "Print"
+7. [ ] Should print! ✓
+
+IF THIS WORKS: System printing configured! ✓
+
+===============================================
+STEP 5: LAUNCH VPRINT APP
+===============================================
+
+1. [ ] Open VPrint Kiosk app
+2. [ ] Grant permissions (camera, storage, network)
+3. [ ] App should open to main screen
+
+SHOULD SEE:
+- QR code scanner button
+- Or enter code option
+- No errors
+
+===============================================
+STEP 6: TEST PRINT FROM VPRINT APP
+===============================================
+
+OPTION A: WITH QR CODE
+1. [ ] Get QR code from payment website
+2. [ ] In app: Tap "Scan QR Code"
+3. [ ] Point at QR code → Scans
+4. [ ] Document preview loads
+5. [ ] Should see: "🤖 Native Android Mode"
+6. [ ] Tap "Print Now"
+7. [ ] Print dialog opens
+8. [ ] Select Brother printer
+9. [ ] Tap "Print"
+10. [ ] Document prints! 🎉
+
+OPTION B: TEST WITHOUT QR CODE
+Create test job in Firebase:
+token: "TEST123"
+documentUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
+→ Enter TEST123 in app → Should print
+
+===============================================
+STEP 7: VERIFY NATIVE MODE
+===============================================
+
+WHEN DOCUMENT PREVIEW SHOWS, LOOK FOR:
+✓ "🤖 Native Android Mode - Silent printing enabled"
+  → Good! Using Capacitor plugin
+
+✗ "ⓘ Print settings from payment..."
+  → Wrong! App thinks it's browser mode
+  → Rebuild APK with: BUILD_MODE=capacitor
+
+===============================================
+TROUBLESHOOTING
+===============================================
+
+PRINTER NOT SHOWING IN APP:
+[ ] Both on same WiFi? (Check network names)
+[ ] Brother service enabled? (Settings → Printing)
+[ ] Restart tablet
+[ ] Restart printer
+[ ] Add printer manually by IP
+
+PRINT DIALOG SHOWS BUT NO PRINTER:
+[ ] Test Chrome → Print (does it work there?)
+[ ] Settings → Apps → Brother Plugin → Clear cache
+[ ] Disable/re-enable Brother service
+[ ] Reinstall Brother Print Service Plugin
+
+APP SHOWS "BROWSER MODE":
+[ ] APK built wrong
+[ ] Rebuild: BUILD_MODE=capacitor npm run build
+[ ] Sync: npx cap sync android
+[ ] Reinstall APK
+
+FIREBASE ERROR:
+[ ] Check internet connection
+[ ] Check date/time is correct
+[ ] Verify Firebase config
+[ ] Check .env.local file
+
+===============================================
+QUICK FIXES
+===============================================
+
+RESTART EVERYTHING:
+1. Restart printer (power off/on)
+2. Restart tablet (power off/on)
+3. Restart router (if needed)
+4. Wait 2 minutes
+5. Try again
+
+CLEAR CACHE:
+Settings → Apps → Brother Print Service Plugin
+→ Storage → Clear cache → Force stop
+
+REINSTALL APP:
+adb uninstall com.vprint.kiosk
+adb install android/app/build/outputs/apk/debug/app-debug.apk
+
+===============================================
+NETWORK INFO
+===============================================
+
+PRINTER IP: ___________________ (from Step 2.7)
+TABLET IP:  ___________________ (Settings → About)
+ROUTER IP:  ___________________ (usually 192.168.1.1)
+
+ALL SHOULD START WITH SAME NUMBERS!
+Example: 192.168.1.x
+
+===============================================
+FINAL CHECKLIST
+===============================================
+
+HARDWARE:
+[ ] Tablet charged/plugged in
+[ ] Printer powered on
+[ ] Both on same WiFi
+[ ] Network config page saved
+
+SOFTWARE:
+[ ] VPrint app installed
+[ ] Brother service installed & enabled
+[ ] Printer shows in Settings → Printing
+[ ] All permissions granted
+
+TESTING:
+[ ] Chrome print works
+[ ] VPrint app opens
+[ ] QR scanning works
+[ ] Preview loads
+[ ] Native mode shows
+[ ] Printer in dialog
+[ ] Test print works
+
+KIOSK MODE:
+[ ] Screen pinning enabled
+[ ] Power settings: no sleep
+[ ] Network stable
+[ ] Tablet mounted
+
+===============================================
+YOU'RE DONE WHEN:
+===============================================
+
+✓ VPrint app opens without errors
+✓ Shows "🤖 Native Android Mode"
+✓ QR codes scan
+✓ Documents preview correctly
+✓ Print dialog shows Brother printer
+✓ Prints complete successfully
+✓ Settings apply (copies, orientation)
+✓ No crashes
+
+READY FOR CUSTOMERS! 🎉
+
+===============================================
+KIOSK MODE (OPTIONAL)
+===============================================
+
+SIMPLE SCREEN PINNING:
+1. Settings → Security → Screen pinning → ON
+2. Open VPrint app
+3. Tap Overview button (recent apps)
+4. Tap pin icon on VPrint card
+5. App is locked!
+
+Exit: Press Back + Overview together
+
+===============================================
+POWER SETTINGS
+===============================================
+
+Settings → Display → Sleep → Never
+Settings → Battery → Adaptive Battery → OFF
+Settings → Battery → VPrint Kiosk → Don't optimize
+
+===============================================
+NEED HELP?
+===============================================
+
+See: SETUP_CAPACITOR_APP_WITH_PRINTER.md
+For complete detailed guide with:
+- Troubleshooting
+- Network diagrams  
+- Command reference
+- Tips & tricks
+
+===============================================
+QUICK TEST COMMANDS
+===============================================
+
+CHECK IF APP INSTALLED:
+adb shell pm list packages | grep vprint
+
+LAUNCH APP:
+adb shell am start -n com.vprint.kiosk/.MainActivity
+
+VIEW LOGS:
+adb logcat | grep -i vprint
+
+REINSTALL:
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+
+===============================================
+YOUR SETUP
+===============================================
+
+Tablet: Lenovo Tab M9
+Printer: Brother HL-L5210DN  
+Connection: WiFi (recommended)
+App: VPrint Kiosk (Native Android)
+Print Service: Brother Print Service Plugin
+
+Cost: $0 (using what you have)
+Monthly: $0
+Status: READY TO DEPLOY!
+
+===============================================
+
+START WITH STEP 1! LET'S GET IT WORKING! 🚀
+
+===============================================
+
+
+
+

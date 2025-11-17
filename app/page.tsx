@@ -9,6 +9,7 @@ import AdminPanel from '@/components/AdminPanel';
 import IdleScreen from '@/components/IdleScreen';
 import AdvertisementScreen from '@/components/AdvertisementScreen';
 import SecretButton from '@/components/SecretButton';
+import Watermark from '@/components/Watermark';
 
 const KIOSK_ID = process.env.NEXT_PUBLIC_KIOSK_ID || 'KIOSK_001';
 const IDLE_TIMEOUT = parseInt(process.env.NEXT_PUBLIC_IDLE_TIMEOUT || '60000');
@@ -19,6 +20,7 @@ export default function Home() {
     isIdle, 
     setIsIdle, 
     setKioskSettings,
+    setPrinterStatus,
     updateLastActivity,
     lastActivity,
     kioskSettings
@@ -44,6 +46,7 @@ export default function Home() {
         const settings = await KioskService.getKioskSettings(KIOSK_ID);
         if (settings) {
           setKioskSettings(settings);
+          setPrinterStatus(settings.printerStatus);
         }
       } catch (error) {
         console.error('Failed to initialize kiosk:', error);
@@ -60,6 +63,7 @@ export default function Home() {
         if (updateTimeout) clearTimeout(updateTimeout);
         updateTimeout = setTimeout(() => {
           setKioskSettings(settings);
+          setPrinterStatus(settings.printerStatus);
         }, 300);
       }
     });
@@ -130,6 +134,7 @@ export default function Home() {
           {isAdminPanelOpen && <AdminPanel />}
         </>
       )}
+      <Watermark />
     </main>
   );
 }

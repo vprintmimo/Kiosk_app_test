@@ -12,8 +12,162 @@ import {
 import { PrintJob } from './types';
 import { StatisticsService } from './statisticsService';
 import { logger } from './utils';
+import { Capacitor } from '@capacitor/core';
+import Print from '../src/plugins/PrintPlugin';
+import { Filesystem, Directory } from '@capacitor/filesystem';
 
 export class PrintService {
+  /**
+   * Check if running on native Android with Capacitor
+   */
+  static isNativeAndroid(): boolean {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  }
+
+  /**
+   * Print using Capacitor Print plugin (Android only)
+   * This provides true silent printing on Android
+   * Downloads file natively to bypass CORS restrictions
+   */
+  static async printWithCapacitor(job: PrintJob): Promise<{ success: boolean; method: string; error?: string }> {
+    try {
+      logger.event('PrintService', 'printWithCapacitor:start', { jobId: job.id });
+      
+      // Check if plugin is available
+      const { available } = await Print.isAvailable();
+      if (!available) {
+        logger.warn('PrintService', 'printWithCapacitor:not-available');
+        return { success: false, method: 'capacitor-not-available', error: 'Print plugin not available' };
+      }
+
+      // STRATEGY 1: Directly load remote PDF URL in native WebView
+      // This avoids extra download complexity and CORS is not an issue in native code.
+      try {
+        logger.info('PrintService', 'printWithCapacitor:using-remote-url', {
+          url: job.documentUrl.substring(0, 150) + '...',
+        });
+
+        const directResult = await Print.print({
+          documentUrl: job.documentUrl,
+          documentName: job.documentName || 'Document',
+          settings: {
+            copies: job.printSettings.copies || 1,
+            orientation: job.printSettings.orientation || 'portrait',
+            color: job.printSettings.color ?? false,
+            duplex: job.printSettings.duplex ?? false,
+            paperSize: job.printSettings.paperSize || 'A4',
+          },
+        });
+
+        if (directResult.success) {
+          logger.event('PrintService', 'printWithCapacitor:success-remote', {
+            jobId: job.id,
+            printJobId: directResult.jobId,
+          });
+          return { success: true, method: 'capacitor-remote-url' };
+        }
+
+        logger.warn('PrintService', 'printWithCapacitor:remote-failed', {
+          jobId: job.id,
+          error: directResult.error,
+        });
+      } catch (remoteError: any) {
+        logger.error('PrintService', 'printWithCapacitor:remote-error', {
+          jobId: job.id,
+          error: remoteError.message,
+        });
+      }
+
+      // STRATEGY 2 (fallback): Download file to cache and print from local path
+      logger.info('PrintService', 'printWithCapacitor:downloading-file', {
+        url: job.documentUrl.substring(0, 100) + '...',
+      });
+
+      try {
+        const downloadResult = await Filesystem.downloadFile({
+          url: job.documentUrl,
+          path: `vprint_${job.id}_${Date.now()}.pdf`,
+          directory: Directory.Cache,
+        });
+
+        if (!downloadResult.path) {
+          logger.error('PrintService', 'printWithCapacitor:no-path', {
+            downloadResult,
+          });
+          return {
+            success: false,
+            method: 'capacitor-download-no-path',
+            error: 'Download succeeded but no path returned',
+          };
+        }
+
+        logger.info('PrintService', 'printWithCapacitor:download-success', {
+          path: downloadResult.path,
+          fullDownloadResult: JSON.stringify(downloadResult),
+        });
+
+        console.log('📥 Download complete:', {
+          path: downloadResult.path,
+          full: downloadResult,
+        });
+
+        // Filesystem.downloadFile returns path relative to the directory; plugin resolves it to file:// URI
+        console.log('🖨️ Printing with local path:', downloadResult.path);
+
+        const result = await Print.print({
+          documentUrl: downloadResult.path,
+          documentName: job.documentName || 'Document',
+          settings: {
+            copies: job.printSettings.copies || 1,
+            orientation: job.printSettings.orientation || 'portrait',
+            color: job.printSettings.color ?? false,
+            duplex: job.printSettings.duplex ?? false,
+            paperSize: job.printSettings.paperSize || 'A4',
+          },
+        });
+
+        // Cleanup: Delete temporary file
+        try {
+          await Filesystem.deleteFile({
+            path: downloadResult.path,
+          });
+          logger.info('PrintService', 'printWithCapacitor:temp-file-deleted');
+        } catch (cleanupError) {
+          logger.warn('PrintService', 'printWithCapacitor:cleanup-failed', cleanupError);
+        }
+
+        if (result.success) {
+          logger.event('PrintService', 'printWithCapacitor:success-local', {
+            jobId: job.id,
+            printJobId: result.jobId,
+          });
+          return { success: true, method: 'capacitor-local-file' };
+        } else {
+          logger.error('PrintService', 'printWithCapacitor:failed-local', {
+            jobId: job.id,
+            error: result.error,
+          });
+          return { success: false, method: 'capacitor-print-failed', error: result.error };
+        }
+      } catch (downloadError: any) {
+        logger.error('PrintService', 'printWithCapacitor:download-failed', {
+          error: downloadError.message,
+          url: job.documentUrl.substring(0, 100) + '...',
+        });
+        return {
+          success: false,
+          method: 'capacitor-download-failed',
+          error: `Failed to download file: ${downloadError.message}`,
+        };
+      }
+    } catch (error: any) {
+      logger.error('PrintService', 'printWithCapacitor:error', {
+        jobId: job.id,
+        error: error.message,
+      });
+      return { success: false, method: 'capacitor-error', error: error.message };
+    }
+  }
   /**
    * Fetch print job by token or QR code
    */
@@ -22,8 +176,8 @@ export class PrintService {
       logger.event('PrintService', 'fetchPrintJob:start', { identifier });
       const jobsRef = collection(db, 'printJobs');
       
-      // Try to find by token with status 'pending'
-      let q = query(jobsRef, where('token', '==', identifier), where('status', '==', 'pending'));
+      // Try to find by token with status 'pending' or 'ready'
+      let q = query(jobsRef, where('token', '==', identifier), where('status', 'in', ['pending', 'ready']));
       let querySnapshot = await getDocs(q);
 
       // Fallback: token without status (in case rules/data use a different state)
@@ -50,9 +204,9 @@ export class PrintService {
         } as any;
       }
 
-      // If not found by tokenId alias, try by tokenId with 'pending'
+      // If not found by tokenId alias, try by tokenId with 'pending' or 'ready'
       if (querySnapshot.empty) {
-        q = query(jobsRef, where('tokenId', '==', identifier), where('status', '==', 'pending'));
+        q = query(jobsRef, where('tokenId', '==', identifier), where('status', 'in', ['pending', 'ready']));
         querySnapshot = await getDocs(q);
       }
 
@@ -79,9 +233,9 @@ export class PrintService {
         } as any;
       }
 
-      // If not found by token, try by QR code with 'pending'
+      // If not found by token, try by QR code with 'pending' or 'ready'
       if (querySnapshot.empty) {
-        q = query(jobsRef, where('qrCode', '==', identifier), where('status', '==', 'pending'));
+        q = query(jobsRef, where('qrCode', '==', identifier), where('status', 'in', ['pending', 'ready']));
         querySnapshot = await getDocs(q);
       }
 
@@ -137,8 +291,8 @@ export class PrintService {
       // Normalize external uploader schema → kiosk schema
       const normalizedStatus: PrintJob['status'] = ((): PrintJob['status'] => {
         const s = (data.status || '').toString().toLowerCase();
-        if (s === 'ready' || s === '') return 'pending';
-        if (['pending','processing','printing','completed','failed'].includes(s)) return s as PrintJob['status'];
+        if (s === '' || s === 'pending') return 'pending';
+        if (['ready','pending','processing','printing','completed','failed'].includes(s)) return s as PrintJob['status'];
         return 'pending';
       })();
 
@@ -235,6 +389,21 @@ export class PrintService {
   }
 
   /**
+   * Mark print job as ready for Raspberry Pi print server
+   * Call this after token validation at the kiosk
+   */
+  static async markJobReady(jobId: string, kioskId?: string): Promise<void> {
+    try {
+      logger.event('PrintService', 'markJobReady', { jobId, kioskId });
+      await this.updateJobStatus(jobId, 'ready', kioskId);
+      logger.info('PrintService', 'Job marked as ready for Pi print server', { jobId });
+    } catch (error) {
+      logger.error('PrintService', 'markJobReady:error', error);
+      throw error;
+    }
+  }
+
+  /**
    * Update print job settings (copies, orientation, color, duplex)
    */
   static async updatePrintSettings(
@@ -306,6 +475,12 @@ export class PrintService {
    * Strategy 3: New tab with manual instructions (fallback)
    */
   static async autoPrint(job: PrintJob): Promise<{ success: boolean; method: string }> {
+    // If running on native Android, use Capacitor Print plugin
+    if (this.isNativeAndroid()) {
+      console.log('🤖 Native Android detected, using Capacitor Print plugin');
+      return this.printWithCapacitor(job);
+    }
+
     return new Promise((resolve) => {
       console.log('🖨️ Attempting to enable printer for:', job.documentName);
       
@@ -1034,9 +1209,7 @@ export class PrintService {
                 if (printFrame.parentNode) {
                   document.body.removeChild(printFrame);
                 }
-                if (styleElement.parentNode) {
-                  document.head.removeChild(styleElement);
-                }
+                // styleElement is in iframe document, will be cleaned up with iframe
                 URL.revokeObjectURL(blobUrl);
                 resolve({ success: false, method: 'print-error' });
               }
@@ -1384,9 +1557,7 @@ export class PrintService {
               if (!iframe && printIframe.parentNode) {
                 document.body.removeChild(printIframe);
               }
-              if (styleElement.parentNode) {
-                document.head.removeChild(styleElement);
-              }
+              // styleElement is in iframe document, will be cleaned up with iframe
             }, 2000);
             
             logger.event('PrintService', 'silentPrintIframe:success', {

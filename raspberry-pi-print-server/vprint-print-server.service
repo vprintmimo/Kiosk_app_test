@@ -1,0 +1,18 @@
+[Unit]
+Description=VisionPrintt Raspberry Pi Print Server
+After=network.target cups.service
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/raspberry-pi-print-server
+EnvironmentFile=/home/pi/raspberry-pi-print-server/config.env
+ExecStart=/usr/bin/python3 /home/pi/raspberry-pi-print-server/print_server.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+

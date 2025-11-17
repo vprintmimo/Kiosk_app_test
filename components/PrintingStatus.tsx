@@ -2,16 +2,18 @@
 
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Printer, FileText, CheckCircle, AlertCircle, Clock, Eye, Instagram, Star } from 'lucide-react';
+import { Printer, FileText, CheckCircle, AlertCircle, Clock, Eye, Instagram, Star, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { useKioskStore } from '@/lib/store';
 import { PrintService } from '@/lib/printService';
 import { KioskService } from '@/lib/kioskService';
 import { PrintJob } from '@/lib/types';
-import { playSound, logger } from '@/lib/utils';
+import { playSound, logger, getStatusColor } from '@/lib/utils';
 import { PrinterStatusService } from '@/lib/printerStatusService';
 import PrintSettings from './PrintSettings';
 import { Button } from './ui/button';
+import { Capacitor } from '@capacitor/core';
+import { AccessibilitySetup } from '@/lib/accessibilitySetup';
 
 const KIOSK_ID = process.env.NEXT_PUBLIC_KIOSK_ID || 'KIOSK_001';
 
@@ -48,9 +50,13 @@ export default function PrintingStatus({ job }: Props) {
   const [printSettings, setPrintSettings] = useState<PrintJob['printSettings']>(job.printSettings);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   
+  // Accessibility service state
+  const [accessibilityEnabled, setAccessibilityEnabled] = useState(false);
+  const [showAccessibilityPrompt, setShowAccessibilityPrompt] = useState(false);
+  
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ratingRef = useRef<HTMLDivElement>(null);
-  const { setCurrentJob, setPrinterStatus } = useKioskStore();
+  const { setCurrentJob, setPrinterStatus, printerStatus } = useKioskStore();
 
   // Get available documents (support both single and multiple documents)
   const availableDocuments = useMemo(() => {
@@ -72,6 +78,21 @@ export default function PrintingStatus({ job }: Props) {
     ).length;
   }, [availableDocuments, printedDocuments]);
   
+  // Check accessibility service status on mount (native Android only)
+  useEffect(() => {
+    const checkAccessibility = async () => {
+      if (AccessibilitySetup.isNativeAndroid()) {
+        const enabled = await AccessibilitySetup.isAccessibilityEnabled();
+        setAccessibilityEnabled(enabled);
+        if (!enabled && status === 'preview') {
+          // Show prompt after a short delay so user sees document first
+          setTimeout(() => setShowAccessibilityPrompt(true), 2000);
+        }
+      }
+    };
+    checkAccessibility();
+  }, [status]);
+
   // Auto-select first unprinted document if current is printed
   useEffect(() => {
     if (isCurrentDocumentPrinted && unprintedCount > 0) {
@@ -359,56 +380,66 @@ export default function PrintingStatus({ job }: Props) {
         },
       };
       
-      // Silent Direct Print - Smooth automated flow
-      // Prints ONLY the document (not page) with all settings, fully automated
-      const printResult = await PrintService.silentDirectPrint(
-        printJob,
-        currentDocument.url
-      );
+      // Use native Capacitor plugin on Android, silentDirectPrint for web/desktop
+      const isNativeAndroid = PrintService.isNativeAndroid();
+      let printResult:
+        | { success: boolean; method: string; error?: string }
+        | { success: boolean; method: string };
+
+      if (isNativeAndroid) {
+        // Android app → go through Capacitor plugin only
+        printResult = await PrintService.printWithCapacitor(printJob);
+      } else {
+        // Web/desktop → use silent direct print flow
+        printResult = await PrintService.silentDirectPrint(
+          printJob,
+          currentDocument.url
+        );
+      }
       
-        if (printResult.success) {
-          // Silent direct print initiated - smooth automated flow
-          toast.success('Printing document...', {
-            duration: 1500,
+      if (printResult.success) {
+        // Print started successfully
+        toast.success('Printing document...', {
+          duration: 1500,
+        });
+
+        // Log successful print start
+        await PrinterStatusService.logPrintSuccess(
+          KIOSK_ID,
+          job.id,
+          {
+            copies: job.printSettings.copies,
+            pages: currentDocument.pages,
+          }
+        );
+
+        // Wait a bit for print dialog / job to progress
+        setTimeout(async () => {
+          if (progressInterval) clearInterval(progressInterval);
+
+          // Mark this document as printed
+          setPrintedDocuments(prev => {
+            const newSet = new Set(prev);
+            newSet.add(selectedDocumentIndex);
+            return newSet;
           });
 
-          // Log successful print start
-          await PrinterStatusService.logPrintSuccess(
-            KIOSK_ID,
-            job.id,
-            {
-              copies: job.printSettings.copies,
-              pages: currentDocument.pages,
-            }
-          );
+          // Update document in job if it has documents array
+          if (job.documents && job.documents.length > 0) {
+            job.documents[selectedDocumentIndex].printed = true;
+            job.documents[selectedDocumentIndex].printedAt = new Date();
+          }
 
-          // Wait a bit for print dialog to appear and user to print
-          setTimeout(async () => {
-            if (progressInterval) clearInterval(progressInterval);
+          // Log print activity
+          await KioskService.logActivity(KIOSK_ID, 'print_triggered', {
+            jobId: job.id,
+            documentIndex: selectedDocumentIndex,
+            documentName: currentDocument.name,
+            printMethod: printResult.method,
+          });
 
-            // Mark this document as printed
-            setPrintedDocuments(prev => {
-              const newSet = new Set(prev);
-              newSet.add(selectedDocumentIndex);
-              return newSet;
-            });
-
-            // Update document in job if it has documents array
-            if (job.documents && job.documents.length > 0) {
-              job.documents[selectedDocumentIndex].printed = true;
-              job.documents[selectedDocumentIndex].printedAt = new Date();
-            }
-
-            // Log print activity
-            await KioskService.logActivity(KIOSK_ID, 'print_triggered', {
-              jobId: job.id,
-              documentIndex: selectedDocumentIndex,
-              documentName: currentDocument.name,
-              printMethod: printResult.method
-            });
-
-            playSound('success');
-          
+          playSound('success');
+        
           // Return to preview state instead of completed
           // This allows user to print other documents
           setStatus('preview');
@@ -434,7 +465,7 @@ export default function PrintingStatus({ job }: Props) {
               await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
               await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
                 jobId: job.id,
-                totalDocuments: availableDocuments.length
+                totalDocuments: availableDocuments.length,
               });
               
               setTimeout(() => {
@@ -445,59 +476,90 @@ export default function PrintingStatus({ job }: Props) {
           }
         }, 5000); // Wait 5 seconds for print to complete
       } else {
-        // Print failed - show helpful message
+        // Print failed
         if (progressInterval) clearInterval(progressInterval);
-        setStatus('preview'); // Return to preview state
-        setProgress(60);
-        
-        // If silent direct print fails, try iframe fallback
-        logger.warn('PrintService', 'Silent direct print failed, trying iframe fallback', {
-          method: printResult.method,
-          jobId: job.id
-        });
-        
-        const fallbackResult = await PrintService.silentPrintIframe(
-          iframeRef.current,
-          printJob,
-          currentDocument.url
-        );
-        
-        if (!fallbackResult.success) {
-          // Last resort: try direct print with settings
-          const lastResort = await PrintService.directPrintWithSettings(printJob, currentDocument.url);
-          
-          if (!lastResort.success) {
-            toast.error('Unable to print automatically. Please contact support.', {
-              duration: 5000,
-            });
+
+        if (isNativeAndroid) {
+          // ANDROID: do NOT attempt browser fallbacks; show clear plugin error
+          const message = printResult.error || printResult.method || 'Unknown error';
+          setStatus('failed');
+          setPrinterStatus('error');
+
+          toast.error(`Printing failed: ${message}`, {
+            duration: 5000,
+          });
+
+          const errorType = PrinterStatusService.detectPrinterError(null, printResult);
+          if (errorType) {
+            await PrinterStatusService.logPrinterError(
+              KIOSK_ID,
+              errorType,
+              `Android print failed: ${message}`,
+              {
+                printJobId: job.id,
+                userId: job.userId,
+                error: printResult,
+              }
+            );
           }
-        }
-        
-        // Detect printer error type
-        const errorType = PrinterStatusService.detectPrinterError(
-          null,
-          printResult
-        );
 
-        // Log printer error
-        if (errorType) {
-          await PrinterStatusService.logPrinterError(
-            KIOSK_ID,
-            errorType,
-            `Print failed: ${printResult.method || 'unknown method'}`,
-            {
-              printJobId: job.id,
-              userId: job.userId,
-              error: printResult,
-            }
+          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
+            jobId: job.id,
+            errorMessage: message,
+          });
+        } else {
+          // WEB / DESKTOP: fall back to iframe + direct window printing
+          setStatus('preview'); // Return to preview state
+          setProgress(60);
+          
+          logger.warn('PrintService', 'Silent direct print failed, trying iframe fallback', {
+            method: printResult.method,
+            jobId: job.id,
+          });
+          
+          const fallbackResult = await PrintService.silentPrintIframe(
+            iframeRef.current,
+            printJob,
+            currentDocument.url
           );
-        }
+          
+          if (!fallbackResult.success) {
+            // Last resort: try direct print with settings
+            const lastResort = await PrintService.directPrintWithSettings(printJob, currentDocument.url);
+            
+            if (!lastResort.success) {
+              toast.error('Unable to print automatically. Please contact support.', {
+                duration: 5000,
+              });
+            }
+          }
+          
+          // Detect printer error type
+          const errorType = PrinterStatusService.detectPrinterError(
+            null,
+            printResult,
+          );
 
-        await KioskService.logActivity(KIOSK_ID, 'print_failed', {
-          jobId: job.id,
-          errorMessage: `Print method failed: ${printResult.method}`,
-          errorType,
-        });
+          // Log printer error
+          if (errorType) {
+            await PrinterStatusService.logPrinterError(
+              KIOSK_ID,
+              errorType,
+              `Print failed: ${printResult.method || 'unknown method'}`,
+              {
+                printJobId: job.id,
+                userId: job.userId,
+                error: printResult,
+              }
+            );
+          }
+
+          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
+            jobId: job.id,
+            errorMessage: `Print method failed: ${printResult.method}`,
+            errorType,
+          });
+        }
       }
     } catch (error) {
         console.error('Print error:', error);
@@ -536,9 +598,9 @@ export default function PrintingStatus({ job }: Props) {
     setDocumentLoaded(true);
     setProgress(100);
     
-    // Smooth automated flow: Auto-print immediately when document loads
-    // Users have already paid with specific settings, so print directly
-    if (status === 'preview' && !isCurrentDocumentPrinted) {
+    // On web kiosk, keep smooth auto-print; on native Android we require explicit "Print Now" tap
+    const isNativeAndroid = AccessibilitySetup.isNativeAndroid();
+    if (!isNativeAndroid && status === 'preview' && !isCurrentDocumentPrinted) {
       // Small delay to ensure document is fully rendered, then auto-print
       setTimeout(() => {
         handlePrint();
@@ -582,11 +644,18 @@ export default function PrintingStatus({ job }: Props) {
       animate={{ opacity: 1, scale: 1 }}
       className="w-full h-full bg-white p-4 md:p-6 lg:p-8"
     >
-      {/* Header - Preview */}
-      <div className="mb-6">
+      {/* Header - Preview + Printer Status */}
+      <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-[#1e3a8a] uppercase tracking-wide">
           Preview
         </h1>
+        <div className="flex items-center gap-3 bg-gray-50 px-4 py-2 rounded-full border border-gray-200">
+          <div className={`w-3 h-3 rounded-full ${getStatusColor(printerStatus)}`} />
+          <span className="text-xs text-gray-600 font-medium">Printer</span>
+          <span className="text-sm font-bold capitalize text-gray-800">
+            {printerStatus}
+          </span>
+        </div>
       </div>
 
       {/* Main Content - Two Column Layout */}
@@ -709,13 +778,69 @@ export default function PrintingStatus({ job }: Props) {
             </div>
           )}
           
-          {/* Info Message - Settings are from payment */}
-          {documentLoaded && !isCurrentDocumentPrinted && (
-            <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
-              <p className="text-xs md:text-sm text-blue-800 text-center">
-                ⓘ Print settings are from your payment. Please confirm print when dialog appears.
-              </p>
+          {/* Accessibility Service Setup Prompt */}
+          {showAccessibilityPrompt && AccessibilitySetup.isNativeAndroid() && !accessibilityEnabled && documentLoaded && !isCurrentDocumentPrinted && (
+            <div className="mt-4 p-4 bg-amber-50 border-2 border-amber-300 rounded-xl shadow-sm">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="text-sm font-bold text-amber-900 mb-2">
+                    Enable Auto-Print for Best Experience
+                  </p>
+                  <p className="text-xs text-amber-800 mb-3">
+                    Turn on VPrint Auto-Print accessibility service to enable automatic printing without dialogs.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        AccessibilitySetup.showSetupDialog();
+                      }}
+                      className="text-xs bg-amber-600 text-white px-4 py-2 rounded-lg hover:bg-amber-700 transition font-semibold"
+                    >
+                      View Instructions
+                    </button>
+                    <button
+                      onClick={() => {
+                        AccessibilitySetup.markSetupComplete();
+                        setAccessibilityEnabled(true);
+                        setShowAccessibilityPrompt(false);
+                      }}
+                      className="text-xs bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300 transition"
+                    >
+                      I've Enabled It
+                    </button>
+                    <button
+                      onClick={() => setShowAccessibilityPrompt(false)}
+                      className="text-xs text-gray-600 px-2 hover:text-gray-800"
+                    >
+                      Later
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* Info Message - Native Mode or Browser Mode */}
+          {documentLoaded && !isCurrentDocumentPrinted && (
+            <>
+              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
+                <div className="mt-3 p-3 bg-green-50 border-2 border-green-200 rounded-lg">
+                  <div className="flex items-center justify-center gap-2">
+                    <Smartphone className="w-4 h-4 text-green-700" />
+                    <p className="text-xs md:text-sm text-green-800 text-center font-semibold">
+                      🤖 Native Android Mode - {accessibilityEnabled ? 'Auto-print enabled' : 'Print dialog will appear'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
+                  <p className="text-xs md:text-sm text-blue-800 text-center">
+                    ⓘ Print settings are from your payment. Please confirm print when dialog appears.
+                  </p>
+                </div>
+              )}
+            </>
           )}
           
           {/* Show message if all documents are printed */}

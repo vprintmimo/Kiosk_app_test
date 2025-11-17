@@ -40,7 +40,7 @@ export interface PrintJob {
   documentUrl: string; // Primary document (for backward compatibility)
   documentName: string; // Primary document name (for backward compatibility)
   documents?: DocumentFile[]; // Multiple documents support
-  status: 'pending' | 'processing' | 'printing' | 'completed' | 'failed';
+  status: 'pending' | 'ready' | 'processing' | 'printing' | 'completed' | 'failed';
   printSettings: {
     copies: number;
     color: boolean;

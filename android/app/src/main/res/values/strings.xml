@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VPrint Kiosk</string>
+    <string name="title_activity_main">VPrint Kiosk</string>
+    <string name="package_name">com.vprint.kiosk</string>
+    <string name="custom_url_scheme">com.vprint.kiosk</string>
+    <string name="accessibility_service_description">VPrint Auto-Print service automatically clicks the Print button when the print dialog appears, enabling seamless automatic printing. This service only monitors the Android print dialog and does not access any other app data or content.</string>
+</resources>

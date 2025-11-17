@@ -208,3 +208,6 @@ export default function ExtensionPrompt() {
 If extension is not available, the code automatically falls back to the existing iframe printing method, so the app still works without the extension.
 
 
+
+
+

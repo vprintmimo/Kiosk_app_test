@@ -1,0 +1,280 @@
+===============================================
+BROTHER PRINTER WIFI SETUP - QUICK GUIDE
+===============================================
+
+YOU'RE SEEING: TCP/IP, Ethernet, Wired Status...
+YOU'RE IN: Wrong menu! (That's WIRED network)
+YOU NEED: WLAN menu (for WiFi)
+
+===============================================
+HOW TO GET TO WIFI MENU
+===============================================
+
+CURRENT LOCATION:
+Network → Wired/Ethernet (wrong!)
+
+WHERE YOU NEED TO BE:
+Network → WLAN (correct!)
+
+HOW TO GET THERE:
+1. Press "Stop/Exit" or "Back" button
+2. You're now in main Network menu
+3. Look for "WLAN" option
+4. Press arrow buttons to navigate
+5. Press OK on "WLAN"
+
+===============================================
+WIFI SETUP (6 STEPS)
+===============================================
+
+STEP 1: ENABLE WIFI
+Menu → Network → WLAN
+→ WLAN Enable/Disable
+→ Select "Enable"  
+→ Press OK
+
+STEP 2: START SETUP WIZARD
+WLAN → Setup Wizard
+→ Press OK
+→ Wait 10-20 seconds
+→ WiFi networks appear
+
+STEP 3: SELECT YOUR WIFI
+Use arrow buttons to find your network
+→ Press OK
+→ Password screen appears
+
+STEP 4: ENTER PASSWORD
+Type WiFi password using keypad:
+- Press numbers like old phone texting
+- 2 = ABC, 3 = DEF, etc.
+- Or use arrow keys if keyboard shown
+→ Press OK when done
+
+STEP 5: WAIT FOR CONNECTION
+Status shows: "Connecting..."
+→ Wait 10-30 seconds
+→ Should say: "Connected" ✓
+
+STEP 6: GET IP ADDRESS
+Exit menus
+→ Press "Go" button 6 times quickly
+→ Network config page prints
+→ Look for IP Address: ___.___.___.___
+→ Write it down!
+
+===============================================
+WHAT YOU'LL SEE ON NETWORK CONFIG PAGE
+===============================================
+
+When you press Go 6x, page prints showing:
+
+GOOD (Connected):
+✓ Wireless Status: Active
+✓ IP Address: 192.168.1.100 (example)
+✓ Connection Type: WLAN
+✓ SSID: YourNetworkName
+
+BAD (Not Connected):
+✗ IP Address: 0.0.0.0
+✗ Status: Inactive
+✗ SSID: None
+
+===============================================
+PRINTER NETWORK MENU STRUCTURE
+===============================================
+
+Network
+  ├─ TCP/IP ← You saw this (wired settings)
+  ├─ Ethernet ← You saw this (wired)
+  ├─ Wired Status ← You saw this (wired)
+  ├─ MAC Address ← You saw this
+  ├─ WLAN ← GO HERE for WiFi! ⭐⭐⭐
+  │  ├─ Enable/Disable
+  │  ├─ Setup Wizard ← Use this!
+  │  ├─ WPS
+  │  └─ Status
+  └─ Network Reset
+
+USE THE WLAN MENU, NOT WIRED!
+
+===============================================
+QUICK CHECKLIST
+===============================================
+
+[ ] Exit current Wired menu
+[ ] Navigate to WLAN menu
+[ ] Enable WLAN
+[ ] Run Setup Wizard
+[ ] Select your WiFi network
+[ ] Enter password correctly (case-sensitive!)
+[ ] Wait for "Connected" message
+[ ] Print network config (Go button 6x)
+[ ] Write down IP address
+[ ] Connect tablet to SAME WiFi
+
+===============================================
+CONNECT TABLET (AFTER PRINTER ON WIFI)
+===============================================
+
+ON TABLET:
+Settings → WiFi
+→ Connect to SAME network as printer
+→ Same SSID (network name)
+
+ENABLE BROTHER SERVICE:
+Settings → Connected devices → Printing
+→ Brother Print Service Plugin → ON
+→ Wait 10 seconds
+→ Should show: Brother HL-L5210DN
+
+TEST PRINT:
+Chrome → Any page → Print
+→ Select Brother printer
+→ Tap Print
+→ Should work! ✓
+
+===============================================
+TROUBLESHOOTING
+===============================================
+
+CAN'T FIND WLAN MENU?
+- Scroll up/down in Network menu
+- Look for: WLAN, Wireless, WiFi, 802.11
+- Brother HL-L5210DN HAS WiFi (you should find it)
+
+WIFI WON'T CONNECT?
+- Check password is correct (case-sensitive)
+- Make sure you're using 2.4GHz network (not 5GHz)
+- Move printer closer to router
+- Restart printer and try again
+
+IP ADDRESS SHOWS 0.0.0.0?
+- Not connected yet
+- Check WiFi password
+- Make sure WLAN is enabled
+- Run Setup Wizard again
+
+TABLET CAN'T FIND PRINTER?
+- Both on same WiFi network? (check SSID)
+- Brother service enabled? (Settings → Printing)
+- Wait 30 seconds for discovery
+- Or add printer manually by IP
+
+===============================================
+WHAT EACH MENU ITEM MEANS
+===============================================
+
+TCP/IP:
+  Network configuration (IP, subnet, gateway)
+  For WIRED connection
+  You don't need this for WiFi!
+
+Ethernet:
+  Cable connection settings
+  For WIRED connection
+  You don't need this for WiFi!
+
+Wired Status:
+  Cable connection status
+  For WIRED connection
+  You don't need this for WiFi!
+
+MAC Address:
+  Printer's hardware ID
+  Useful for advanced setup
+  Can ignore for now
+
+WLAN: ⭐⭐⭐ THIS IS WHAT YOU NEED!
+  WiFi settings
+  Setup Wizard here
+  Connect to wireless network
+
+Network Reset:
+  Erases all network settings
+  DON'T USE unless starting over!
+
+===============================================
+PRINTER IP ADDRESS
+===============================================
+
+AFTER CONNECTION, WRITE THIS DOWN:
+
+Printer IP: ___.___.___.___ 
+
+Example: 192.168.1.100
+
+You'll need this for:
+- Adding printer manually
+- Troubleshooting
+- Web interface access
+- Static IP setup
+
+===============================================
+2.4GHz vs 5GHz WIFI
+===============================================
+
+BROTHER PRINTER LIKELY NEEDS 2.4GHz:
+✓ Use 2.4GHz WiFi network
+✗ May not support 5GHz
+
+HOW TO CHECK:
+Look at your router
+- Should have two networks shown
+- Example: "MyWiFi" (2.4GHz)
+         "MyWiFi-5G" (5GHz)
+- Connect printer to 2.4GHz one
+
+===============================================
+QUICK COMMAND SUMMARY
+===============================================
+
+TO WIFI MENU:
+Menu → Network → WLAN
+
+ENABLE WIFI:
+WLAN → Enable
+
+CONNECT WIFI:
+WLAN → Setup Wizard
+
+GET IP:
+Press Go button 6 times
+
+CHECK STATUS:
+WLAN → Status
+
+RESET (IF NEEDED):
+Network → Network Reset
+
+===============================================
+NEXT STEPS AFTER WIFI CONNECTED
+===============================================
+
+1. [ ] Print network config (Go 6x)
+2. [ ] Note IP address
+3. [ ] Connect tablet to same WiFi
+4. [ ] Enable Brother Print Service on tablet
+5. [ ] Test print from Chrome
+6. [ ] Test print from VPrint app
+7. [ ] Done! ✓
+
+===============================================
+NEED MORE HELP?
+===============================================
+
+See these guides:
+- BROTHER_PRINTER_NETWORK_MENU_GUIDE.md (detailed)
+- BROTHER_PRINTER_SETUP.md (complete setup)
+- SETUP_CAPACITOR_APP_WITH_PRINTER.md (app setup)
+
+===============================================
+
+START HERE:
+Exit current menu → Find WLAN → Setup Wizard!
+
+===============================================
+
+
+
+
