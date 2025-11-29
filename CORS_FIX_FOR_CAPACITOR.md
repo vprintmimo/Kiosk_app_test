@@ -350,3 +350,4 @@ adb logcat | grep -i "PrintService"
 
 
 
+

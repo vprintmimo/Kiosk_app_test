@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Printer, QrCode, Hash, Sparkles } from 'lucide-react';
+import { Printer, Hash, Sparkles } from 'lucide-react';
 import { useKioskStore } from '@/lib/store';
 
 export default function IdleScreen() {
@@ -92,22 +92,11 @@ export default function IdleScreen() {
         </motion.p>
 
         {/* Features */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+        <div className="flex justify-center gap-6 max-w-2xl mx-auto">
           <motion.div
-            initial={{ opacity: 0, x: -50 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.8 }}
-            className="glass-effect p-6 rounded-2xl"
-          >
-            <QrCode className="w-12 h-12 text-white mx-auto mb-3" />
-            <h3 className="text-xl font-bold text-white mb-2">Scan QR Code</h3>
-            <p className="text-white/80 text-sm">Quick and easy printing</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, x: 50 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 1 }}
             className="glass-effect p-6 rounded-2xl"
           >
             <Hash className="w-12 h-12 text-white mx-auto mb-3" />

@@ -93,3 +93,4 @@ adb logcat | ForEach-Object { $_ }
 ```
 
 
+

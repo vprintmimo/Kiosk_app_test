@@ -286,35 +286,59 @@ export default function PrintingStatus({ job }: Props) {
     }
   }, [isDragging, rating, job.id]);
 
+  // Monitor job status from Firestore (Pi print server will update status)
   useEffect(() => {
-    const processPrint = async () => {
-      try {
-        // Update job to processing
-        await PrintService.updateJobStatus(job.id, 'processing', KIOSK_ID);
-        setPrinterStatus('printing');
-        
-        // Simulate processing delay
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        setProgress(30);
-        
-        // Move to preview state - document will load in iframe
+    // Start monitoring job status changes from Firestore
+    const unsubscribe = PrintService.monitorJobStatus(job.id, (updatedJob, newStatus) => {
+      if (!updatedJob) {
+        logger.warn('PrintingStatus', 'Job not found in Firestore', { jobId: job.id });
+        return;
+      }
+
+      // Update local status based on Firestore status
+      logger.info('PrintingStatus', 'Status update from Firestore', { 
+        jobId: job.id, 
+        status: newStatus 
+      });
+
+      // Map Firestore status to component status
+      if (newStatus === 'pending') {
         setStatus('preview');
-        setProgress(60);
+        setProgress(20);
+        setPrinterStatus('ready');
+        // Don't show toast - user will click Print button
+      } else if (newStatus === 'processing') {
+        setStatus('processing');
+        setProgress(40);
+        setPrinterStatus('printing');
+        toast.info('Preparing document...', { duration: 2000 });
+      } else if (newStatus === 'printing') {
+        setStatus('printing');
+        setProgress(70);
+        setPrinterStatus('printing');
+        toast.info('Sending print job to server...', { duration: 2000 });
+      } else if (newStatus === 'completed') {
+        setStatus('completed');
+        setProgress(100);
+        setPrinterStatus('ready');
+        playSound('success');
+        toast.success('Print completed successfully!', { duration: 3000 });
         
-      } catch (error) {
-        console.error('Print error:', error);
+        // Mark all documents as printed
+        setPrintedDocuments(new Set(availableDocuments.map((_, idx) => idx)));
+        
+        // Return to main screen after delay
+        setTimeout(() => {
+          setCurrentJob(null);
+          setPrinterStatus('ready');
+        }, 5000);
+      } else if (newStatus === 'failed') {
         setStatus('failed');
-        await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
-        
-        // Serialize error for logging
-        const errorMsg = error instanceof Error ? error.message : String(error);
-        await KioskService.logActivity(KIOSK_ID, 'print_failed', { 
-          jobId: job.id, 
-          errorMessage: errorMsg 
-        });
-        
+        setProgress(0);
+        setPrinterStatus('error');
         playSound('error');
-        toast.error('Print job failed');
+        const errorMsg = updatedJob.error || 'Print job failed';
+        toast.error(`Print failed: ${errorMsg}`, { duration: 5000 });
         
         // Reset after delay
         setTimeout(() => {
@@ -322,289 +346,182 @@ export default function PrintingStatus({ job }: Props) {
           setPrinterStatus('ready');
         }, 5000);
       }
-    };
 
-    processPrint();
-  }, [job, setCurrentJob, setPrinterStatus]);
+      // Update job in store with latest data
+      setCurrentJob(updatedJob);
+    });
+
+    // Initial status check
+    const currentStatus = job.status || 'pending';
+    if (currentStatus === 'pending') {
+      setStatus('preview');
+      setProgress(20);
+      // Don't show toast - user will click Print button when ready
+    } else if (currentStatus === 'processing') {
+      setStatus('processing');
+      setProgress(40);
+    } else if (currentStatus === 'printing') {
+      setStatus('printing');
+      setProgress(70);
+    } else if (currentStatus === 'completed') {
+      setStatus('completed');
+      setProgress(100);
+    } else if (currentStatus === 'failed') {
+      setStatus('failed');
+      setProgress(0);
+    }
+
+    // Cleanup listener on unmount
+    return () => {
+      unsubscribe();
+    };
+  }, [job.id, setCurrentJob, setPrinterStatus, availableDocuments.length]);
 
   const handlePrint = async () => {
+    console.log('🖨️ [PrintingStatus] handlePrint called!', {
+      status,
+      jobId: job.id,
+      documentUrl: currentDocument.url,
+      documentLoaded,
+      isCurrentDocumentPrinted,
+    });
+    
     try {
+      // Reset status from failed if retrying
+      if (status === 'failed') {
+        console.log('🔄 [PrintingStatus] Resetting from failed status');
+        setStatus('preview');
+        setProgress(20);
+      }
+      
+      // Update status to printing
+      console.log('📤 [PrintingStatus] Setting status to printing');
       setStatus('printing');
       setProgress(30);
-      setTimeRemaining(45); // Reset countdown
+      
+      // Update job status in Firestore
+      console.log('💾 [PrintingStatus] Updating job status in Firestore');
       await PrintService.updateJobStatus(job.id, 'printing', KIOSK_ID);
       
-      // Simulate progress
-      let progressInterval: NodeJS.Timeout | null = null;
-      progressInterval = setInterval(() => {
-        setProgress((prev) => {
-          if (prev >= 95) {
-            if (progressInterval) clearInterval(progressInterval);
-            return 95;
-          }
-          return prev + 2;
-        });
-      }, 500);
+      // Get current document URL
+      const documentUrl = currentDocument.url;
+      console.log('📄 [PrintingStatus] Document URL:', documentUrl);
       
-      // Use fetched print settings from job (users cannot change in kiosk mode)
-      // IMPORTANT: Always use job.printSettings, not local state
-      const jobPrintSettings = job.printSettings;
-      
-      // Log settings being used for debugging
-      console.log('Printing with settings:', {
-        copies: jobPrintSettings.copies,
-        orientation: jobPrintSettings.orientation,
-        color: jobPrintSettings.color,
-        duplex: jobPrintSettings.duplex,
-        paperSize: jobPrintSettings.paperSize,
+      if (!documentUrl) {
+        console.error('❌ [PrintingStatus] No document URL found!');
+        toast.error('No document URL found');
+        setStatus('failed');
+        return;
+      }
+
+      // Use FastAPI print server
+      // logger.info('PrintingStatus', 'handlePrint:using-fastapi', {
+      //   jobId: job.id,
+      //   documentUrl: documentUrl.substring(0, 100) + '...',
+      // });
+      console.log('[PrintingStatus] handlePrint:using-fastapi', {
+        jobId: job.id,
+        documentUrl: documentUrl.substring(0, 100) + '...',
       });
-      
-      // Direct print with settings applied (no dialog, automatic)
-      toast.info(`Printing with ${jobPrintSettings.orientation} orientation, ${jobPrintSettings.copies} copy(ies)...`, {
+
+      toast.info('Sending print job to server...', {
         duration: 2000,
       });
-      
-      // Create a job object with current document for printing
-      const printJob: PrintJob = {
-        ...job,
-        documentUrl: currentDocument.url,
-        documentName: currentDocument.name,
-        printSettings: {
-          ...jobPrintSettings, // Use original settings from payment
-          // Ensure all settings are explicitly set
-          copies: jobPrintSettings.copies || 1,
-          orientation: jobPrintSettings.orientation || 'portrait',
-          color: jobPrintSettings.color ?? false,
-          duplex: jobPrintSettings.duplex ?? false,
-          paperSize: jobPrintSettings.paperSize || 'A4',
-        },
-      };
-      
-      // Use native Capacitor plugin on Android, silentDirectPrint for web/desktop
-      const isNativeAndroid = PrintService.isNativeAndroid();
-      let printResult:
-        | { success: boolean; method: string; error?: string }
-        | { success: boolean; method: string };
 
-      if (isNativeAndroid) {
-        // Android app → go through Capacitor plugin only
-        printResult = await PrintService.printWithCapacitor(printJob);
-      } else {
-        // Web/desktop → use silent direct print flow
-        printResult = await PrintService.silentDirectPrint(
-          printJob,
-          currentDocument.url
-        );
-      }
-      
+      console.log('🚀 [PrintingStatus] Calling printWithFastAPI...');
+      const printResult = await PrintService.printWithFastAPI(job, documentUrl);
+      console.log('📥 [PrintingStatus] printWithFastAPI result:', printResult);
+
       if (printResult.success) {
-        // Print started successfully
-        toast.success('Printing document...', {
-          duration: 1500,
+        // Mark document as printed
+        const newPrintedDocs = new Set(printedDocuments);
+        newPrintedDocs.add(selectedDocumentIndex);
+        setPrintedDocuments(newPrintedDocs);
+
+        // Update job status to completed
+        await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+        
+        // Update document printed status in job
+        if (job.documents && job.documents[selectedDocumentIndex]) {
+          // Document printed flag will be updated via Firestore listener
+        }
+
+        setStatus('completed');
+        setProgress(100);
+        
+        toast.success('Print job sent successfully!', {
+          duration: 3000,
         });
 
-        // Log successful print start
-        await PrinterStatusService.logPrintSuccess(
-          KIOSK_ID,
-          job.id,
-          {
-            copies: job.printSettings.copies,
-            pages: currentDocument.pages,
-          }
-        );
-
-        // Wait a bit for print dialog / job to progress
-        setTimeout(async () => {
-          if (progressInterval) clearInterval(progressInterval);
-
-          // Mark this document as printed
-          setPrintedDocuments(prev => {
-            const newSet = new Set(prev);
-            newSet.add(selectedDocumentIndex);
-            return newSet;
-          });
-
-          // Update document in job if it has documents array
-          if (job.documents && job.documents.length > 0) {
-            job.documents[selectedDocumentIndex].printed = true;
-            job.documents[selectedDocumentIndex].printedAt = new Date();
-          }
-
-          // Log print activity
-          await KioskService.logActivity(KIOSK_ID, 'print_triggered', {
-            jobId: job.id,
-            documentIndex: selectedDocumentIndex,
-            documentName: currentDocument.name,
-            printMethod: printResult.method,
-          });
-
-          playSound('success');
-        
-          // Return to preview state instead of completed
-          // This allows user to print other documents
-          setStatus('preview');
-          setProgress(0);
-          setTimeRemaining(45);
-          
-          // Check if there are more unprinted documents
-          const remainingUnprinted = availableDocuments.filter((doc, idx) => 
-            idx !== selectedDocumentIndex && !doc.printed && !printedDocuments.has(idx)
-          ).length;
-          
-          if (remainingUnprinted > 0) {
-            toast.success(`Document printed! ${remainingUnprinted} document(s) remaining.`, {
-              duration: 4000,
-            });
-          } else {
-            toast.success('All documents printed!', {
-              duration: 4000,
-            });
-            
-            // All documents printed - mark job as completed and return to main screen
-            setTimeout(async () => {
-              await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
-              await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
-                jobId: job.id,
-                totalDocuments: availableDocuments.length,
-              });
-              
-              setTimeout(() => {
-                setCurrentJob(null);
-                setPrinterStatus('ready');
-              }, 5000);
-            }, 10000); // 10 seconds delay before marking as completed
-          }
-        }, 5000); // Wait 5 seconds for print to complete
-      } else {
-        // Print failed
-        if (progressInterval) clearInterval(progressInterval);
-
-        if (isNativeAndroid) {
-          // ANDROID: do NOT attempt browser fallbacks; show clear plugin error
-          const message = printResult.error || printResult.method || 'Unknown error';
-          setStatus('failed');
-          setPrinterStatus('error');
-
-          toast.error(`Printing failed: ${message}`, {
-            duration: 5000,
-          });
-
-          const errorType = PrinterStatusService.detectPrinterError(null, printResult);
-          if (errorType) {
-            await PrinterStatusService.logPrinterError(
-              KIOSK_ID,
-              errorType,
-              `Android print failed: ${message}`,
-              {
-                printJobId: job.id,
-                userId: job.userId,
-                error: printResult,
-              }
-            );
-          }
-
-          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
-            jobId: job.id,
-            errorMessage: message,
-          });
-        } else {
-          // WEB / DESKTOP: fall back to iframe + direct window printing
-          setStatus('preview'); // Return to preview state
-          setProgress(60);
-          
-          logger.warn('PrintService', 'Silent direct print failed, trying iframe fallback', {
-            method: printResult.method,
-            jobId: job.id,
-          });
-          
-          const fallbackResult = await PrintService.silentPrintIframe(
-            iframeRef.current,
-            printJob,
-            currentDocument.url
-          );
-          
-          if (!fallbackResult.success) {
-            // Last resort: try direct print with settings
-            const lastResort = await PrintService.directPrintWithSettings(printJob, currentDocument.url);
-            
-            if (!lastResort.success) {
-              toast.error('Unable to print automatically. Please contact support.', {
-                duration: 5000,
-              });
-            }
-          }
-          
-          // Detect printer error type
-          const errorType = PrinterStatusService.detectPrinterError(
-            null,
-            printResult,
-          );
-
-          // Log printer error
-          if (errorType) {
-            await PrinterStatusService.logPrinterError(
-              KIOSK_ID,
-              errorType,
-              `Print failed: ${printResult.method || 'unknown method'}`,
-              {
-                printJobId: job.id,
-                userId: job.userId,
-                error: printResult,
-              }
-            );
-          }
-
-          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
-            jobId: job.id,
-            errorMessage: `Print method failed: ${printResult.method}`,
-            errorType,
-          });
-        }
-      }
-    } catch (error) {
-        console.error('Print error:', error);
-        setStatus('failed');
-        await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
-
-        const errorMsg = error instanceof Error ? error.message : String(error);
-        
-        // Detect and log printer error
-        const errorType = PrinterStatusService.detectPrinterError(error);
-        if (errorType) {
-          await PrinterStatusService.logPrinterError(
-            KIOSK_ID,
-            errorType,
-            errorMsg,
-            {
-              printJobId: job.id,
-              userId: job.userId,
-              error,
-            }
-          );
-        }
-
-        await KioskService.logActivity(KIOSK_ID, 'print_failed', {
+        // Log activity
+        await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
           jobId: job.id,
-          errorMessage: errorMsg,
-          errorType,
+          documentIndex: selectedDocumentIndex,
+          documentName: currentDocument.name,
+          printMethod: 'fastapi-print-server',
         });
 
-        playSound('error');
-        toast.error('Print failed. Please try again.');
+        // Play success sound
+        playSound('success');
+      } else {
+        // logger.error('PrintingStatus', 'handlePrint:failed', {
+        //   error: printResult.error || 'Unknown error',
+        //   jobId: job.id,
+        //   method: printResult.method || 'unknown',
+        // });
+        console.error('[PrintingStatus] handlePrint:failed', {
+          error: printResult.error || 'Unknown error',
+          jobId: job.id,
+          method: printResult.method || 'unknown',
+        });
+
+        setStatus('failed');
+        setProgress(0);
+        toast.error(`Print failed: ${printResult.error || 'Unknown error'}`, {
+          duration: 5000,
+        });
+
+        // Don't update job status to failed immediately - allow retry
+        // Only update if user doesn't retry after some time
+
+        // Log activity
+        await KioskService.logActivity(KIOSK_ID, 'print_job_failed', {
+          jobId: job.id,
+          documentIndex: selectedDocumentIndex,
+          documentName: currentDocument.name,
+          error: printResult.error,
+          printMethod: 'fastapi-print-server',
+        });
       }
+    } catch (error: any) {
+      // logger.error('PrintingStatus', 'handlePrint:error', {
+      //   error: error?.message || String(error),
+      //   stack: error?.stack,
+      //   jobId: job.id,
+      // });
+      console.error('[PrintingStatus] handlePrint:error', {
+        error: error?.message || String(error),
+        stack: error?.stack,
+        jobId: job.id,
+      });
+      setStatus('failed');
+      setProgress(0);
+      toast.error(`Print error: ${error?.message || 'Unknown error'}`, {
+        duration: 5000,
+      });
+      
+      // Don't update job status to failed immediately - allow retry
+      // Only update if user doesn't retry after some time
+    }
   };
 
   const handleDocumentLoad = async () => {
     setDocumentLoaded(true);
     setProgress(100);
     
-    // On web kiosk, keep smooth auto-print; on native Android we require explicit "Print Now" tap
-    const isNativeAndroid = AccessibilitySetup.isNativeAndroid();
-    if (!isNativeAndroid && status === 'preview' && !isCurrentDocumentPrinted) {
-      // Small delay to ensure document is fully rendered, then auto-print
-      setTimeout(() => {
-        handlePrint();
-      }, 1500); // Slightly longer delay for better reliability
+    // Set status to preview when document loads
+    if (status === 'processing') {
+      setStatus('preview');
     }
   };
 
@@ -626,15 +543,15 @@ export default function PrintingStatus({ job }: Props) {
   const getStatusText = () => {
     switch (status) {
       case 'processing':
-        return 'Loading your document...';
+        return 'Preparing your document...';
       case 'preview':
-        return 'Review your document below';
+        return 'Review your document and click Print when ready.';
       case 'printing':
-        return 'Printing in progress...';
+        return 'Sending print job to server...';
       case 'completed':
-        return 'Print completed successfully!';
+        return 'Print job sent successfully!';
       case 'failed':
-        return 'Print failed. Please try again.';
+        return 'Print failed. Please contact support.';
     }
   };
 
@@ -756,22 +673,65 @@ export default function PrintingStatus({ job }: Props) {
               ✓ Already Printed
             </div>
           ) : documentLoaded ? (
-            <motion.button
-              onClick={handlePrint}
-              disabled={status !== 'preview'}
-              whileHover={{ scale: status === 'preview' ? 1.02 : 1 }}
-              whileTap={{ scale: status === 'preview' ? 0.98 : 1 }}
-              className={`
-                w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl
-                border-2 transition-all shadow-lg
-                ${status === 'preview'
-                  ? 'bg-[#1e3a8a] hover:bg-[#2563eb] border-[#1e3a8a] cursor-pointer'
-                  : 'bg-gray-400 border-gray-400 cursor-not-allowed'
-                }
-              `}
-            >
-              Print Now
-            </motion.button>
+            <>
+              {status === 'pending' || status === 'preview' ? (
+                <Button
+                  onClick={(e) => {
+                    console.log('🔘 [PrintingStatus] Print button clicked!', {
+                      status,
+                      documentLoaded,
+                      isCurrentDocumentPrinted,
+                      currentDocument: currentDocument.url,
+                    });
+                    e.preventDefault();
+                    handlePrint();
+                  }}
+                  disabled={!documentLoaded || isCurrentDocumentPrinted}
+                  className="w-full mt-4 py-6 md:py-8 text-xl md:text-2xl font-black text-white rounded-2xl bg-[#1e3a8a] border-2 border-[#1e3a8a] hover:bg-[#1e40af] hover:border-[#1e40af] transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Printer className="w-6 h-6 md:w-8 md:h-8 mr-2 inline" />
+                  Print Document
+                </Button>
+              ) : status === 'processing' ? (
+                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-[#1e3a8a] rounded-2xl bg-blue-50 border-2 border-blue-200 text-center">
+                  <div className="mb-2">📥 Loading document...</div>
+                  <div className="text-sm text-gray-600">Please wait</div>
+                </div>
+              ) : status === 'printing' ? (
+                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-[#1e3a8a] rounded-2xl bg-blue-50 border-2 border-blue-200 text-center">
+                  <div className="mb-2">🖨️ Sending to print server...</div>
+                  <div className="text-sm text-gray-600">Please wait while your document is sent</div>
+                </div>
+              ) : status === 'completed' ? (
+                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-green-600 rounded-2xl bg-green-50 border-2 border-green-200 text-center">
+                  <div className="mb-2">✓ Print job sent!</div>
+                  <div className="text-sm text-gray-600">Your document has been sent to the printer</div>
+                </div>
+              ) : status === 'failed' ? (
+                <div className="w-full mt-4 space-y-3">
+                  <div className="py-4 md:py-5 text-lg md:text-xl font-semibold text-red-600 rounded-2xl bg-red-50 border-2 border-red-200 text-center">
+                    <div className="mb-2">✗ Print failed</div>
+                    <div className="text-sm text-gray-600">Please try again</div>
+                  </div>
+                  <Button
+                    onClick={(e) => {
+                      console.log('🔘 [PrintingStatus] Retry button clicked!', {
+                        status,
+                        documentLoaded,
+                        currentDocument: currentDocument.url,
+                      });
+                      e.preventDefault();
+                      handlePrint();
+                    }}
+                    disabled={!documentLoaded}
+                    className="w-full py-6 md:py-8 text-xl md:text-2xl font-black text-white rounded-2xl bg-[#1e3a8a] border-2 border-[#1e3a8a] hover:bg-[#1e40af] hover:border-[#1e40af] transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Printer className="w-6 h-6 md:w-8 md:h-8 mr-2 inline" />
+                    Retry Print
+                  </Button>
+                </div>
+              ) : null}
+            </>
           ) : (
             <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-gray-600 rounded-2xl bg-gray-100 border-2 border-gray-300 text-center">
               Loading Document...
@@ -821,25 +781,14 @@ export default function PrintingStatus({ job }: Props) {
             </div>
           )}
 
-          {/* Info Message - Native Mode or Browser Mode */}
-          {documentLoaded && !isCurrentDocumentPrinted && (
+          {/* Info Message - Print Instructions */}
+          {documentLoaded && !isCurrentDocumentPrinted && (status === 'pending' || status === 'preview') && (
             <>
-              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
-                <div className="mt-3 p-3 bg-green-50 border-2 border-green-200 rounded-lg">
-                  <div className="flex items-center justify-center gap-2">
-                    <Smartphone className="w-4 h-4 text-green-700" />
-                    <p className="text-xs md:text-sm text-green-800 text-center font-semibold">
-                      🤖 Native Android Mode - {accessibilityEnabled ? 'Auto-print enabled' : 'Print dialog will appear'}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
-                  <p className="text-xs md:text-sm text-blue-800 text-center">
-                    ⓘ Print settings are from your payment. Please confirm print when dialog appears.
-                  </p>
-                </div>
-              )}
+              <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
+                <p className="text-xs md:text-sm text-blue-800 text-center font-semibold">
+                  📄 Review your document above, then click the Print button to send it to the printer.
+                </p>
+              </div>
             </>
           )}
           

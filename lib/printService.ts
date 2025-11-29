@@ -7,7 +7,9 @@ import {
   query, 
   where, 
   getDocs,
-  Timestamp 
+  Timestamp,
+  onSnapshot,
+  Unsubscribe
 } from 'firebase/firestore';
 import { PrintJob } from './types';
 import { StatisticsService } from './statisticsService';
@@ -429,6 +431,75 @@ export class PrintService {
     } catch (error) {
       logger.error('PrintService', 'updatePrintSettings:error', error);
       throw error;
+    }
+  }
+
+  /**
+   * Monitor print job status changes in real-time via Firestore listener
+   * Returns an unsubscribe function to stop listening
+   * 
+   * @param jobId - The print job ID to monitor
+   * @param callback - Function called when status changes with updated job data
+   * @returns Unsubscribe function to stop listening
+   */
+  static monitorJobStatus(
+    jobId: string,
+    callback: (job: PrintJob | null, status: PrintJob['status']) => void
+  ): Unsubscribe {
+    try {
+      logger.event('PrintService', 'monitorJobStatus:start', { jobId });
+      const jobRef = doc(db, 'printJobs', jobId);
+      
+      const unsubscribe = onSnapshot(
+        jobRef,
+        (snapshot) => {
+          if (!snapshot.exists()) {
+            logger.warn('PrintService', 'monitorJobStatus:job-not-found', { jobId });
+            callback(null, 'failed');
+            return;
+          }
+          
+          const data = snapshot.data();
+          const status = (data?.status || 'pending') as PrintJob['status'];
+          
+          // Convert Firestore data to PrintJob format
+          const job: PrintJob = {
+            id: snapshot.id,
+            token: data?.token || data?.tokenId || '',
+            qrCode: data?.qrCode || data?.token || '',
+            documentUrl: data?.documentUrl || data?.url || '',
+            documentName: data?.documentName || data?.fileName || 'document.pdf',
+            documents: data?.documents || data?.files || undefined,
+            status,
+            printSettings: {
+              copies: Number(data?.printSettings?.copies || data?.copies || 1),
+              color: Boolean(data?.printSettings?.color ?? data?.color ?? false),
+              duplex: Boolean(data?.printSettings?.duplex ?? data?.duplex ?? false),
+              paperSize: (data?.printSettings?.paperSize || data?.paperSize || 'A4') as any,
+              orientation: (data?.printSettings?.orientation || data?.orientation || 'portrait') as any,
+            },
+            createdAt: data?.createdAt?.toDate ? data.createdAt.toDate() : (data?.createdAt || new Date()),
+            printedAt: data?.printedAt?.toDate ? data.printedAt.toDate() : undefined,
+            kioskId: data?.kioskId,
+            userId: data?.userId || '',
+            paymentStatus: data?.paymentStatus || 'completed',
+            amount: Number(data?.amount || data?.totalCost || 0),
+          };
+          
+          logger.event('PrintService', 'monitorJobStatus:update', { jobId, status });
+          callback(job, status);
+        },
+        (error) => {
+          logger.error('PrintService', 'monitorJobStatus:error', error);
+          callback(null, 'failed');
+        }
+      );
+      
+      return unsubscribe;
+    } catch (error) {
+      logger.error('PrintService', 'monitorJobStatus:setup-error', error);
+      // Return a no-op unsubscribe function
+      return () => {};
     }
   }
   
@@ -1899,6 +1970,132 @@ export class PrintService {
       } catch (error: any) {
         logger.error('PrintService', 'directPrintWithSettings:error', error);
         resolve({ success: false, method: 'direct-print-failed' });
+      }
+    });
+  }
+
+  /**
+   * Print using FastAPI print server
+   * Sends PDF file to FastAPI endpoint via multipart/form-data
+   * This provides server-side printing without browser dialogs
+   */
+  static async printWithFastAPI(
+    job: PrintJob,
+    documentUrl: string
+  ): Promise<{ success: boolean; method: string; error?: string }> {
+    console.log('🎯 [PrintService] printWithFastAPI ENTRY POINT', {
+      jobId: job.id,
+      documentUrl: documentUrl?.substring(0, 100) || 'NO URL',
+      jobName: job.documentName,
+    });
+    
+    return new Promise(async (resolve) => {
+      try {
+        // logger.event('PrintService', 'printWithFastAPI:start', {
+        //   jobId: job.id,
+        //   documentUrl: documentUrl.substring(0, 100) + '...',
+        // });
+        console.log('[PrintService] printWithFastAPI:start', {
+          jobId: job.id,
+          documentUrl: documentUrl.substring(0, 100) + '...',
+        });
+
+        // Use Next.js API route to download PDF and forward to FastAPI (bypasses CORS)
+        // This handles both PDF download from Firebase Storage and forwarding to FastAPI server-side
+        const proxyUrl = '/api/print/download-and-forward';
+        const fileName = job.documentName || `document_${job.id}.pdf`;
+        
+        console.log('[PrintService] printWithFastAPI:using-proxy', {
+          proxyUrl,
+          documentUrl: documentUrl.substring(0, 100) + '...',
+          fileName,
+          jobId: job.id,
+        });
+
+        // Send document URL to proxy, which will:
+        // 1. Download PDF from Firebase Storage (server-side, no CORS)
+        // 2. Forward to FastAPI server
+        const printResponse = await fetch(proxyUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'accept': 'application/json',
+          },
+          body: JSON.stringify({
+            documentUrl,
+            fileName,
+          }),
+        });
+        
+        console.log('📡 [PrintService] Proxy response received:', {
+          status: printResponse.status,
+          statusText: printResponse.statusText,
+          ok: printResponse.ok,
+        });
+
+        if (!printResponse.ok) {
+          let errorText;
+          try {
+            const errorData = await printResponse.json();
+            errorText = errorData.error || errorData.message || printResponse.statusText;
+          } catch {
+            errorText = await printResponse.text() || printResponse.statusText;
+          }
+          
+          console.error('[PrintService] printWithFastAPI:server-error', {
+            status: printResponse.status,
+            statusText: printResponse.statusText,
+            error: errorText,
+            jobId: job.id,
+          });
+          throw new Error(`Print server error: ${printResponse.status} ${printResponse.statusText} - ${errorText}`);
+        }
+
+        // Step 5: Parse response
+        let result;
+        try {
+          result = await printResponse.json();
+        } catch (parseError) {
+          // If response is not JSON, that's okay - just log it
+          const textResponse = await printResponse.text();
+          console.log('[PrintService] printWithFastAPI:non-json-response', {
+            response: textResponse,
+            jobId: job.id,
+          });
+          result = { success: true, message: textResponse || 'Print job sent successfully' };
+        }
+
+        console.log('[PrintService] printWithFastAPI:success', {
+          jobId: job.id,
+          result,
+        });
+
+        resolve({ 
+          success: true, 
+          method: 'fastapi-print-server',
+        });
+
+      } catch (error: any) {
+        const errorMessage = error?.message || String(error) || 'Unknown error';
+        const errorStack = error?.stack || 'No stack trace available';
+        
+        // logger.error('PrintService', 'printWithFastAPI:error', {
+        //   error: errorMessage,
+        //   stack: errorStack,
+        //   jobId: job.id,
+        //   errorType: error?.name || typeof error,
+        // });
+        console.error('[PrintService] printWithFastAPI:error', {
+          error: errorMessage,
+          stack: errorStack,
+          jobId: job.id,
+          errorType: error?.name || typeof error,
+        });
+        resolve({ 
+          success: false, 
+          method: 'fastapi-print-failed',
+          error: errorMessage,
+        });
       }
     });
   }
