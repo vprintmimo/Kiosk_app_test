@@ -118,7 +118,7 @@ export default function TokenInput() {
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="bg-white rounded-3xl shadow-2xl p-6 md:p-10 kiosk-card"
+      className="bg-white border-2 border-black rounded-2xl p-6 md:p-10 kiosk-card"
     >
       <div className="text-center mb-6 md:mb-8">
         <motion.div
@@ -127,22 +127,22 @@ export default function TokenInput() {
           className="inline-block mb-4"
         >
           <div className="relative">
-            <Hash className="w-16 h-16 md:w-20 md:h-20 text-[#1e3a8a]" strokeWidth={2} />
+            <Hash className="w-16 h-16 md:w-20 md:h-20 text-black" strokeWidth={2} />
             {isValid && (
               <motion.div
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 className="absolute -top-1 -right-1"
               >
-                <CheckCircle2 className="w-6 h-6 md:w-7 md:h-7 text-green-500 bg-white rounded-full" />
+                <CheckCircle2 className="w-6 h-6 md:w-7 md:h-7 text-black bg-white rounded-full border-2 border-black" />
               </motion.div>
             )}
           </div>
         </motion.div>
-        <h2 className="text-2xl md:text-3xl font-bold text-gray-800 mb-2">
+        <h2 className="text-2xl md:text-3xl font-bold text-black mb-2">
           Enter Your Print Token
         </h2>
-        <p className="text-gray-600 text-sm md:text-base">
+        <p className="text-black text-sm md:text-base">
           Enter the 6-digit code from your receipt
         </p>
       </div>
@@ -159,7 +159,7 @@ export default function TokenInput() {
             onKeyPress={handleKeyPress}
             placeholder="000000"
             maxLength={6}
-            className="w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 md:py-8 border-4 border-gray-200 rounded-2xl md:rounded-3xl focus:border-[#1e3a8a] focus:outline-none transition-all text-gray-900 placeholder-gray-400 focus:ring-4 focus:ring-blue-100"
+            className="w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 md:py-8 border-4 border-black rounded-2xl md:rounded-3xl focus:border-black focus:outline-none transition-all text-black placeholder-gray-400 focus:ring-2 focus:ring-black focus:ring-offset-2"
             disabled={isLoading}
             autoFocus
           />
@@ -170,19 +170,19 @@ export default function TokenInput() {
               whileHover={{ scale: 1.1 }}
               whileTap={{ scale: 0.9 }}
               onClick={handleClear}
-              className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+              className="absolute right-4 top-1/2 transform -translate-y-1/2 text-black hover:text-gray-600 transition-colors"
               aria-label="Clear token"
             >
               <X className="w-5 h-5 md:w-6 md:h-6" />
             </motion.button>
           )}
           {/* Progress indicator */}
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gray-100 rounded-full overflow-hidden">
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gray-200 rounded-full overflow-hidden">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: `${(token.length / 6) * 100}%` }}
               transition={{ duration: 0.2 }}
-              className="h-full bg-gradient-to-r from-blue-400 to-blue-600"
+              className="h-full bg-black"
             />
           </div>
         </div>
@@ -196,7 +196,7 @@ export default function TokenInput() {
               whileTap={{ scale: 0.95 }}
               onClick={() => handleTokenChange(token + num)}
               disabled={token.length >= 6 || isLoading}
-              className="bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 text-xl md:text-2xl font-bold rounded-xl md:rounded-2xl transition-all border-2 border-gray-200 hover:border-gray-300 kiosk-grid-btn shadow-sm hover:shadow-md"
+              className="bg-white hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed text-black text-xl md:text-2xl font-bold rounded-xl md:rounded-2xl transition-all border-2 border-black hover:bg-gray-50 kiosk-grid-btn"
             >
               {num}
             </motion.button>
@@ -206,7 +206,7 @@ export default function TokenInput() {
             whileTap={{ scale: 0.95 }}
             onClick={handleClear}
             disabled={isLoading || token.length === 0}
-            className="bg-red-100 hover:bg-red-200 disabled:opacity-50 disabled:cursor-not-allowed text-red-600 font-bold rounded-xl md:rounded-2xl transition-all border-2 border-red-200 hover:border-red-300 kiosk-grid-btn shadow-sm hover:shadow-md flex items-center justify-center gap-2"
+            className="bg-white hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold rounded-xl md:rounded-2xl transition-all border-2 border-black hover:bg-gray-50 kiosk-grid-btn flex items-center justify-center gap-2"
           >
             <RotateCcw className="w-5 h-5" />
             <span className="hidden md:inline">Clear</span>
@@ -225,7 +225,7 @@ export default function TokenInput() {
             whileTap={{ scale: 0.95 }}
             onClick={() => handleTokenChange(token.slice(0, -1))}
             disabled={isLoading || token.length === 0}
-            className="bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 text-lg md:text-xl font-bold rounded-xl md:rounded-2xl transition-all border-2 border-gray-200 hover:border-gray-300 kiosk-grid-btn shadow-sm hover:shadow-md"
+            className="bg-white hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed text-black text-lg md:text-xl font-bold rounded-xl md:rounded-2xl transition-all border-2 border-black hover:bg-gray-50 kiosk-grid-btn"
           >
             ⌫
           </motion.button>
@@ -237,7 +237,7 @@ export default function TokenInput() {
           whileTap={{ scale: token.length === 6 ? 0.98 : 1 }}
           onClick={handleSubmit}
           disabled={token.length !== 6 || isLoading}
-          className="w-full bg-gradient-to-r from-[#1e3a8a] to-[#2563eb] hover:from-[#2563eb] hover:to-[#3b82f6] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-lg md:text-xl py-5 md:py-6 rounded-2xl md:rounded-3xl shadow-lg hover:shadow-xl flex items-center justify-center gap-3 transition-all duration-300"
+          className="w-full bg-black hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-lg md:text-xl py-5 md:py-6 rounded-2xl md:rounded-3xl flex items-center justify-center gap-3 transition-all duration-200"
         >
           {isLoading ? (
             <>
@@ -257,7 +257,7 @@ export default function TokenInput() {
         </motion.button>
 
         {/* Helper text */}
-        <p className="text-center text-xs md:text-sm text-gray-500">
+        <p className="text-center text-xs md:text-sm text-black">
           {token.length === 0 && 'Start entering your 6-digit token'}
           {token.length > 0 && token.length < 6 && `${6 - token.length} more digit${6 - token.length > 1 ? 's' : ''} needed`}
           {token.length === 6 && !isLoading && 'Press Enter or click Continue to proceed'}
