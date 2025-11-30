@@ -1,11 +1,28 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Printer, Hash, Sparkles } from 'lucide-react';
 import { useKioskStore } from '@/lib/store';
 
 export default function IdleScreen() {
   const { setIsIdle } = useKioskStore();
+  const [isMounted, setIsMounted] = useState(false);
+  const [sparklePositions, setSparklePositions] = useState<Array<{ x: number; y: number; duration: number; delay: number }>>([]);
+
+  useEffect(() => {
+    setIsMounted(true);
+    // Generate random positions only on client side
+    if (typeof window !== 'undefined') {
+      const positions = Array.from({ length: 20 }, () => ({
+        x: Math.random() * window.innerWidth,
+        y: Math.random() * window.innerHeight,
+        duration: 3 + Math.random() * 2,
+        delay: Math.random() * 2,
+      }));
+      setSparklePositions(positions);
+    }
+  }, []);
 
   const handleWakeup = () => {
     setIsIdle(false);
@@ -20,31 +37,33 @@ export default function IdleScreen() {
       className="kiosk-main bg-gradient-to-br from-primary-600 via-purple-600 to-pink-600 flex items-center justify-center cursor-pointer relative"
     >
       {/* Animated Background */}
-      <div className="absolute inset-0">
-        {[...Array(20)].map((_, i) => (
-          <motion.div
-            key={i}
-            initial={{ 
-              x: Math.random() * window.innerWidth,
-              y: Math.random() * window.innerHeight,
-              scale: 0 
-            }}
-            animate={{ 
-              y: [null, Math.random() * window.innerHeight],
-              scale: [0, 1, 0],
-              opacity: [0, 1, 0]
-            }}
-            transition={{
-              duration: 3 + Math.random() * 2,
-              repeat: Infinity,
-              delay: Math.random() * 2,
-            }}
-            className="absolute"
-          >
-            <Sparkles className="w-6 h-6 text-white/30" />
-          </motion.div>
-        ))}
-      </div>
+      {isMounted && (
+        <div className="absolute inset-0">
+          {sparklePositions.map((pos, i) => (
+            <motion.div
+              key={i}
+              initial={{ 
+                x: pos.x,
+                y: pos.y,
+                scale: 0 
+              }}
+              animate={{ 
+                y: [null, Math.random() * (typeof window !== 'undefined' ? window.innerHeight : 800)],
+                scale: [0, 1, 0],
+                opacity: [0, 1, 0]
+              }}
+              transition={{
+                duration: pos.duration,
+                repeat: Infinity,
+                delay: pos.delay,
+              }}
+              className="absolute"
+            >
+              <Sparkles className="w-6 h-6 text-white/30" />
+            </motion.div>
+          ))}
+        </div>
+      )}
 
       {/* Main Content */}
       <div className="relative z-10 text-center px-8">

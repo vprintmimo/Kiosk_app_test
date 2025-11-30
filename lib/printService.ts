@@ -1,3 +1,4 @@
+
 import { db } from './firebase';
 import { 
   collection, 
@@ -327,6 +328,24 @@ export class PrintService {
       const colorMode = (settings.colorMode || data.colorMode || '').toString().toLowerCase();
       const color = colorMode === 'color' || colorMode === 'colour' || colorMode === 'c' ? true : false;
 
+      // Fetch user name from users collection
+      let userName: string | undefined = undefined;
+      const userId = data.userId || '';
+      if (userId) {
+        try {
+          const userRef = doc(db, 'users', userId);
+          const userSnap = await getDoc(userRef);
+          if (userSnap.exists()) {
+            const userData = userSnap.data();
+            // Try displayName first, then name, then email as fallback
+            userName = userData?.displayName || userData?.name || userData?.email || undefined;
+          }
+        } catch (userError) {
+          // If user fetch fails, continue without userName
+          logger.warn('PrintService', 'fetchPrintJob:user-fetch-failed', { userId, error: userError });
+        }
+      }
+
       const job: PrintJob = {
         id: jobDoc.id,
         token: data.token || data.tokenId || identifier,
@@ -345,11 +364,12 @@ export class PrintService {
         createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : (data.createdAt || new Date()),
         printedAt: data.printedAt?.toDate ? data.printedAt.toDate() : undefined,
         kioskId: data.kioskId,
-        userId: data.userId || '',
+        userId: userId,
+        userName: userName,
         paymentStatus: data.paymentStatus || 'completed',
         amount: Number(data.amount || data.totalCost || 0),
       };
-      logger.event('PrintService', 'fetchPrintJob:success', { id: jobDoc.id, status: (data as any).status });
+      logger.event('PrintService', 'fetchPrintJob:success', { id: jobDoc.id, status: (data as any).status, userName });
       return job;
     } catch (error) {
       logger.error('PrintService', 'fetchPrintJob:error', error);
@@ -461,6 +481,10 @@ export class PrintService {
           
           const data = snapshot.data();
           const status = (data?.status || 'pending') as PrintJob['status'];
+          const userId = data?.userId || '';
+          
+          // Get userName from data if available (may be stored in job document)
+          const userName: string | undefined = data?.userName || undefined;
           
           // Convert Firestore data to PrintJob format
           const job: PrintJob = {
@@ -481,10 +505,30 @@ export class PrintService {
             createdAt: data?.createdAt?.toDate ? data.createdAt.toDate() : (data?.createdAt || new Date()),
             printedAt: data?.printedAt?.toDate ? data.printedAt.toDate() : undefined,
             kioskId: data?.kioskId,
-            userId: data?.userId || '',
+            userId: userId,
+            userName: userName,
             paymentStatus: data?.paymentStatus || 'completed',
             amount: Number(data?.amount || data?.totalCost || 0),
           };
+          
+          // If userName not in job data, fetch it asynchronously and update job
+          if (!userName && userId) {
+            getDoc(doc(db, 'users', userId))
+              .then((userSnap) => {
+                if (userSnap.exists()) {
+                  const userData = userSnap.data();
+                  const fetchedUserName = userData?.displayName || userData?.name || userData?.email || undefined;
+                  if (fetchedUserName) {
+                    // Update job with fetched userName and call callback again
+                    const updatedJob: PrintJob = { ...job, userName: fetchedUserName };
+                    callback(updatedJob, status);
+                  }
+                }
+              })
+              .catch((err) => {
+                logger.warn('PrintService', 'monitorJobStatus:user-fetch-failed', { userId, error: err });
+              });
+          }
           
           logger.event('PrintService', 'monitorJobStatus:update', { jobId, status });
           callback(job, status);

@@ -97,41 +97,41 @@ export default function PrintSettings({
   return (
     <div className="space-y-4">
       {/* Print Summary Card */}
-      <Card className="p-4 bg-blue-50 border-blue-200">
+      <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
         <div className="flex justify-between items-center">
           <div>
-            <h3 className="font-bold text-gray-900 mb-1">Print Summary</h3>
-            <p className="text-sm text-gray-600">
+            <h3 className="font-bold text-white mb-1 drop-shadow-lg">Print Summary</h3>
+            <p className="text-sm text-white/80">
               {calculateTotalPages} pages • Black & White • {printSettings.copies} {printSettings.copies === 1 ? 'copy' : 'copies'}
             </p>
           </div>
           <div className="text-right">
-            <p className="text-2xl font-bold text-blue-600">₹{calculateCost}</p>
-            <p className="text-xs text-gray-600">Total cost</p>
+            <p className="text-2xl font-bold text-white drop-shadow-lg">₹{calculateCost}</p>
+            <p className="text-xs text-white/70">Total cost</p>
           </div>
         </div>
       </Card>
 
       {/* Color Mode (B&W Only - Disabled) */}
-      <Card className="p-4">
+      <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
         <div className="flex items-center space-x-2 mb-3">
-          <Palette className="h-5 w-5 text-blue-500" />
-          <Label className="text-base font-semibold">Print Mode</Label>
+          <Palette className="h-5 w-5 text-white" />
+          <Label className="text-base font-semibold text-white">Print Mode</Label>
         </div>
-        <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border-2 border-gray-200">
+        <div className="flex items-center justify-between p-3 bg-white/10 backdrop-blur-sm rounded-lg border-2 border-white/20">
           <div className="flex items-center space-x-3">
-            <div className="w-3 h-3 bg-gray-800 rounded-full"></div>
-            <span className="text-sm font-medium text-gray-700">Black & White Only</span>
+            <div className="w-3 h-3 bg-white rounded-full shadow-lg"></div>
+            <span className="text-sm font-medium text-white">Black & White Only</span>
           </div>
-          <span className="text-sm text-gray-600 font-semibold">₹2/page</span>
+          <span className="text-sm text-white/90 font-semibold">₹2/page</span>
         </div>
       </Card>
 
       {/* Orientation Selector */}
-      <Card className="p-4">
+      <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
         <div className="flex items-center space-x-2 mb-3">
-          <RotateCw className="h-5 w-5 text-blue-500" />
-          <Label className="text-base font-semibold">Orientation</Label>
+          <RotateCw className="h-5 w-5 text-white" />
+          <Label className="text-base font-semibold text-white">Orientation</Label>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Button
@@ -154,10 +154,10 @@ export default function PrintSettings({
       </Card>
 
       {/* Copies Selector */}
-      <Card className="p-4">
+      <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
         <div className="flex items-center space-x-2 mb-3">
-          <Copy className="h-5 w-5 text-blue-500" />
-          <Label className="text-base font-semibold">Number of Copies</Label>
+          <Copy className="h-5 w-5 text-white" />
+          <Label className="text-base font-semibold text-white">Number of Copies</Label>
         </div>
         <div className="flex items-center space-x-3">
           <Button
@@ -196,11 +196,11 @@ export default function PrintSettings({
       </Card>
 
       {/* Duplex Toggle */}
-      <Card className="p-4">
+      <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
         <div className="flex items-center justify-between">
           <div className="flex-1">
-            <Label className="text-base font-semibold mb-1 block">Double-sided printing</Label>
-            <p className="text-sm text-gray-500">Save paper and reduce cost</p>
+            <Label className="text-base font-semibold mb-1 block text-white">Double-sided printing</Label>
+            <p className="text-sm text-white/70">Save paper and reduce cost</p>
           </div>
           <Switch
             checked={printSettings.duplex}
@@ -213,13 +213,13 @@ export default function PrintSettings({
 
       {/* Page Range Selection (only show if document has multiple pages) */}
       {totalPages > 1 && (
-        <Card className="p-4">
+        <Card className="p-4 bg-white/10 backdrop-blur-sm border-2 border-white/20 shadow-xl">
           <div className="flex items-center space-x-2 mb-3">
-            <FileText className="h-5 w-5 text-blue-500" />
-            <Label className="text-base font-semibold">Page Selection</Label>
+            <FileText className="h-5 w-5 text-white" />
+            <Label className="text-base font-semibold text-white">Page Selection</Label>
           </div>
           <div className="space-y-2">
-            <Label className="text-sm text-gray-600">
+            <Label className="text-sm text-white/80">
               Page range (e.g., 1-3,5,7-9) or leave empty for all pages
             </Label>
             <Input
@@ -232,7 +232,7 @@ export default function PrintSettings({
               readOnly={readOnly}
             />
             {selectedPages.length > 0 && (
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-white/70">
                 Selected: {selectedPages.length} page{selectedPages.length !== 1 ? 's' : ''} ({selectedPages.join(', ')})
               </p>
             )}
@@ -245,7 +245,7 @@ export default function PrintSettings({
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          className="flex items-center gap-2 text-sm text-gray-500 p-2"
+          className="flex items-center gap-2 text-sm text-white/80 p-2"
         >
           <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
           <span>Saving settings...</span>

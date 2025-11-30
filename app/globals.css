@@ -184,6 +184,70 @@ select:-webkit-autofill {
   h1 { font-size: 1.75rem !important; }
   h2 { font-size: 1.5rem !important; }
   h3 { font-size: 1.25rem !important; }
+  
+  /* MIMO text size for Tab M9 (1340x800) */
+  .mimo-logo {
+    font-size: 8rem !important;
+    line-height: 0.85 !important;
+  }
+  
+  /* Sub-header adjustment for Tab M9 */
+  .mimo-subheader {
+    font-size: 2.5rem !important;
+  }
+  
+  /* TokenInput optimizations for Tab M9 */
+  .token-input-container {
+    max-height: calc(100vh - 4rem) !important;
+    overflow-y: hidden !important;
+  }
+  
+  .token-input-container .space-y-6 > * + * {
+    margin-top: 0.75rem !important;
+  }
+  
+  .token-input-field {
+    font-size: 2.25rem !important;
+    padding: 0.5rem 0.75rem !important;
+    border-width: 3px !important;
+  }
+  
+  .token-submit-btn {
+    padding: 0.625rem 1rem !important;
+    font-size: 0.9375rem !important;
+  }
+  
+  .token-header-icon {
+    width: 2.5rem !important;
+    height: 2.5rem !important;
+    margin-bottom: 0.5rem !important;
+  }
+  
+  .token-header-title {
+    font-size: 1.25rem !important;
+    margin-bottom: 0.25rem !important;
+  }
+  
+  .token-header-desc {
+    font-size: 0.8125rem !important;
+  }
+  
+  /* Reduce spacing in token input for Tab M9 */
+  .token-input-container > div:first-child {
+    margin-bottom: 1rem !important;
+  }
+  
+  /* Reduce number pad gap for Tab M9 */
+  .token-input-container .grid {
+    gap: 0.5rem !important;
+  }
+  
+  /* Ensure helper text is smaller */
+  .token-input-container p.text-xs,
+  .token-input-container p.text-sm {
+    font-size: 0.75rem !important;
+    margin-top: 0.5rem !important;
+  }
 }
 
 /* Smaller tablets and portrait */

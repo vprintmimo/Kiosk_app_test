@@ -559,17 +559,23 @@ export default function PrintingStatus({ job }: Props) {
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="w-full h-full bg-white p-4 md:p-6 lg:p-8"
+      className="w-full h-full bg-gradient-to-br from-[#1e3a8a] via-[#2563eb] to-[#1e40af] p-4 md:p-6 lg:p-8"
     >
+      {/* Animated background elements */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-10 right-10 w-64 h-64 bg-white/5 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute bottom-10 left-10 w-80 h-80 bg-white/5 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+      </div>
+
       {/* Header - Preview + Printer Status */}
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-[#1e3a8a] uppercase tracking-wide">
+      <div className="relative mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-white uppercase tracking-wide drop-shadow-lg">
           Preview
         </h1>
-        <div className="flex items-center gap-3 bg-gray-50 px-4 py-2 rounded-full border border-gray-200">
-          <div className={`w-3 h-3 rounded-full ${getStatusColor(printerStatus)}`} />
-          <span className="text-xs text-gray-600 font-medium">Printer</span>
-          <span className="text-sm font-bold capitalize text-gray-800">
+        <div className="flex items-center gap-3 bg-white/10 backdrop-blur-lg px-4 py-2 rounded-full border border-white/20 shadow-xl">
+          <div className={`w-3 h-3 rounded-full ${getStatusColor(printerStatus)} shadow-lg`} />
+          <span className="text-xs text-white/90 font-medium">Printer</span>
+          <span className="text-sm font-bold capitalize text-white">
             {printerStatus}
           </span>
         </div>
@@ -579,12 +585,12 @@ export default function PrintingStatus({ job }: Props) {
       <div className="flex flex-col lg:flex-row gap-4 md:gap-6 h-[calc(100vh-120px)]">
         {/* Left Panel - Print Settings (1/3 width) */}
         <div className="w-full lg:w-1/3 flex flex-col">
-          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex-1 flex flex-col overflow-y-auto">
+          <div className="relative bg-white/10 backdrop-blur-xl border-2 border-white/20 rounded-3xl p-4 md:p-6 flex-1 flex flex-col overflow-y-auto shadow-2xl">
             {/* Greeting */}
             <div className="mb-6">
               <div className="flex items-center justify-between">
-                <p className="text-lg md:text-xl font-semibold text-gray-800">
-                  Hello, {job.userId ? job.userId.split('@')[0] || 'User' : 'User'}
+                <p className="text-lg md:text-xl font-semibold text-white drop-shadow-lg">
+                  Hello, {job.userName || (job.userId ? job.userId.split('@')[0] : 'User')}
                 </p>
                 {isSavingSettings && (
                   <motion.div
@@ -612,7 +618,7 @@ export default function PrintingStatus({ job }: Props) {
                     setDocumentLoaded(false); // Reset loaded state when changing document
                     setPreviewPage(1); // Reset to first page
                   }}
-                  className="w-full bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3 text-sm md:text-base text-gray-800 focus:outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20"
+                  className="w-full bg-white/20 backdrop-blur-sm border-2 border-white/30 rounded-lg px-4 py-3 text-sm md:text-base text-white placeholder-white/50 focus:outline-none focus:border-white focus:ring-2 focus:ring-white/50"
                 >
                   {availableDocuments.map((doc, index) => {
                     const isPrinted = doc.printed || printedDocuments.has(index);
@@ -632,10 +638,10 @@ export default function PrintingStatus({ job }: Props) {
               <div className={`border-2 rounded-lg px-4 py-3 ${
                 isCurrentDocumentPrinted 
                   ? 'bg-green-50 border-green-200' 
-                  : 'bg-gray-50 border-gray-200'
+                  : 'bg-white/20 backdrop-blur-sm border-white/30'
               }`}>
                 <div className="flex items-center justify-between">
-                  <p className="text-sm md:text-base text-gray-800 truncate flex-1">
+                  <p className="text-sm md:text-base text-white truncate flex-1">
                     {currentDocument.name}
                   </p>
                   {isCurrentDocumentPrinted && (
@@ -733,7 +739,7 @@ export default function PrintingStatus({ job }: Props) {
               ) : null}
             </>
           ) : (
-            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-gray-600 rounded-2xl bg-gray-100 border-2 border-gray-300 text-center">
+            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl bg-white/10 backdrop-blur-sm border-2 border-white/20 text-center shadow-xl">
               Loading Document...
             </div>
           )}
@@ -771,7 +777,7 @@ export default function PrintingStatus({ job }: Props) {
                     </button>
                     <button
                       onClick={() => setShowAccessibilityPrompt(false)}
-                      className="text-xs text-gray-600 px-2 hover:text-gray-800"
+                      className="text-xs text-white/80 px-2 hover:text-white"
                     >
                       Later
                     </button>
@@ -804,14 +810,14 @@ export default function PrintingStatus({ job }: Props) {
 
         {/* Right Panel - Document Preview (2/3 width) */}
         <div className="w-full lg:w-2/3 flex flex-col">
-          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex flex-col h-full">
+          <div className="relative bg-white/10 backdrop-blur-xl border-2 border-white/20 rounded-3xl p-4 md:p-6 flex flex-col h-full shadow-2xl">
             {/* Document Preview Header */}
-            <h2 className="text-xl md:text-2xl font-bold text-gray-800 mb-4 text-center flex-shrink-0">
+            <h2 className="text-xl md:text-2xl font-bold text-white mb-4 text-center flex-shrink-0 drop-shadow-lg">
               Document preview
             </h2>
 
             {/* Enhanced Preview Area with Grayscale, Orientation, and Duplex Preview */}
-            <div className="flex-1 relative bg-gray-50 rounded-lg border-2 border-gray-200 overflow-auto" style={{ minHeight: '600px', height: 'calc(100vh - 250px)' }}>
+            <div className="flex-1 relative bg-white/5 backdrop-blur-sm rounded-lg border-2 border-white/20 overflow-auto shadow-inner" style={{ minHeight: '600px', height: 'calc(100vh - 250px)' }}>
               {!documentLoaded && (
                 <div className="absolute inset-0 flex items-center justify-center bg-gray-50 z-10">
                   <div className="text-center">
@@ -823,7 +829,7 @@ export default function PrintingStatus({ job }: Props) {
               
               {/* Page Navigation (if multiple pages) */}
               {totalPagesForPreview > 1 && (
-                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-lg border-2 border-gray-300 shadow-lg">
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/20 backdrop-blur-lg px-4 py-2 rounded-lg border-2 border-white/30 shadow-xl">
                   <Button
                     variant="outline"
                     size="sm"
@@ -906,51 +912,115 @@ export default function PrintingStatus({ job }: Props) {
         </div>
       </div>
 
-      {/* Printing Status Bar */}
+      {/* Printing Status Bar - Modern Design */}
       {status === 'printing' && (
         <motion.div
           initial={{ opacity: 0, y: 50 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', damping: 25, stiffness: 200 }}
           className="fixed bottom-0 left-0 right-0 z-50"
         >
-          {/* Status Bar Header */}
-          <div className="bg-[#1e3a8a] py-3 md:py-4">
-            <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-wider text-center">
-              STATUS BAR
-            </h3>
-          </div>
-
-          {/* Progress Bar Container */}
-          <div className="bg-white px-4 md:px-6 py-4 md:py-6 border-t-2 border-gray-200">
-            <div className="relative h-16 md:h-20 bg-white border-4 border-[#1e3a8a] rounded-2xl overflow-hidden max-w-6xl mx-auto">
-              {/* Logo/Icon on Left */}
-              <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-2 z-10">
-                <div className="w-14 h-14 md:w-16 md:h-16 bg-white border-2 border-[#1e3a8a] rounded-full flex items-center justify-center shadow-lg">
-                  <Printer className="w-6 h-6 md:w-8 md:h-8 text-[#1e3a8a]" />
+          <div className="bg-gradient-to-r from-[#1e3a8a] via-[#2563eb] to-[#1e3a8a] shadow-2xl">
+            <div className="max-w-7xl mx-auto px-4 md:px-6 py-4 md:py-5">
+              {/* Header with Status */}
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-3">
+                  <motion.div
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
+                    className="w-8 h-8 md:w-10 md:h-10 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center border-2 border-white/30"
+                  >
+                    <Printer className="w-4 h-4 md:w-5 md:h-5 text-white" />
+                  </motion.div>
+                  <div>
+                    <h3 className="text-sm md:text-base font-semibold text-white/90 uppercase tracking-wide">
+                      Printing in Progress
+                    </h3>
+                    <p className="text-xs md:text-sm text-white/70">
+                      {currentDocument?.name || job.documentName}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg md:text-2xl font-bold text-white">
+                    {progress}%
+                  </div>
+                  <div className="text-xs md:text-sm text-white/70">
+                    Complete
+                  </div>
                 </div>
               </div>
 
-              {/* Progress Fill */}
-              <motion.div
-                initial={{ width: '0%' }}
-                animate={{ width: `${progress}%` }}
-                transition={{ duration: 0.3, ease: 'easeOut' }}
-                className="absolute top-0 left-0 h-full bg-[#1e3a8a] rounded-l-2xl"
-              />
+              {/* Modern Progress Bar */}
+              <div className="relative h-2 md:h-3 bg-white/20 rounded-full overflow-hidden backdrop-blur-sm">
+                {/* Animated Shimmer Effect */}
+                <motion.div
+                  animate={{
+                    x: ['-100%', '200%'],
+                  }}
+                  transition={{
+                    duration: 2,
+                    repeat: Infinity,
+                    ease: 'linear',
+                  }}
+                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                />
+                
+                {/* Progress Fill with Gradient */}
+                <motion.div
+                  initial={{ width: '0%' }}
+                  animate={{ width: `${progress}%` }}
+                  transition={{ duration: 0.5, ease: 'easeOut' }}
+                  className="absolute top-0 left-0 h-full bg-gradient-to-r from-white via-white/90 to-white rounded-full shadow-lg"
+                >
+                  {/* Inner Glow */}
+                  <div className="absolute inset-0 bg-white/50 blur-sm" />
+                </motion.div>
 
-              {/* Progress Percentage Text */}
-              <div className="absolute inset-0 flex items-center justify-center z-20">
-                <span className="text-lg md:text-2xl font-black text-[#1e3a8a]">
-                  {progress}%
-                </span>
+                {/* Progress Markers */}
+                {[0, 25, 50, 75, 100].map((marker) => (
+                  <div
+                    key={marker}
+                    className={`absolute top-1/2 -translate-y-1/2 w-1 h-1 rounded-full ${
+                      progress >= marker ? 'bg-white' : 'bg-white/30'
+                    }`}
+                    style={{ left: `${marker}%` }}
+                  />
+                ))}
               </div>
-            </div>
 
-            {/* Expected Finish Time */}
-            <div className="mt-4 text-left max-w-6xl mx-auto">
-              <p className="text-base md:text-lg font-bold text-gray-900">
-                Expected finish in {String(Math.floor(timeRemaining / 60)).padStart(2, '0')}:{String(timeRemaining % 60).padStart(2, '0')} seconds
-              </p>
+              {/* Status Info Row */}
+              <div className="flex items-center justify-between mt-3 pt-3 border-t border-white/20">
+                <div className="flex items-center gap-4 md:gap-6">
+                  {/* Time Remaining */}
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
+                    <span className="text-xs md:text-sm text-white/90 font-medium">
+                      {String(Math.floor(timeRemaining / 60)).padStart(2, '0')}:{String(timeRemaining % 60).padStart(2, '0')} remaining
+                    </span>
+                  </div>
+                  
+                  {/* Page Info */}
+                  {currentDocument && (
+                    <div className="hidden md:flex items-center gap-2 text-xs text-white/70">
+                      <span>•</span>
+                      <span>{currentDocument.pages || 1} page{currentDocument.pages !== 1 ? 's' : ''}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Status Indicator */}
+                <div className="flex items-center gap-2">
+                  <motion.div
+                    animate={{ scale: [1, 1.2, 1] }}
+                    transition={{ duration: 1.5, repeat: Infinity }}
+                    className="w-2 h-2 bg-white rounded-full"
+                  />
+                  <span className="text-xs md:text-sm text-white/90 font-medium uppercase tracking-wide">
+                    Active
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </motion.div>

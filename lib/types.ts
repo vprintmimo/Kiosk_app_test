@@ -52,6 +52,7 @@ export interface PrintJob {
   printedAt?: Date;
   kioskId?: string;
   userId: string;
+  userName?: string; // User's display name or name
   paymentStatus: 'pending' | 'completed' | 'failed';
   amount: number;
 }
