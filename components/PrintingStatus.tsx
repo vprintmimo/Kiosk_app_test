@@ -696,7 +696,7 @@ export default function PrintingStatus({ job }: Props) {
             </div>
           ) : documentLoaded ? (
             <>
-              {status === 'pending' || status === 'preview' ? (
+              {status === 'preview' ? (
                 <Button
                   onClick={(e) => {
                     console.log('🔘 [PrintingStatus] Print button clicked!', {
@@ -719,7 +719,7 @@ export default function PrintingStatus({ job }: Props) {
                   <div className="mb-2">📥 Loading document...</div>
                   <div className="text-sm text-gray-600">Please wait</div>
                 </div>
-              ) : status === 'printing' ? (
+              ) : (status as any) === 'printing' ? (
                 <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-[#1e3a8a] rounded-2xl bg-blue-50 border-2 border-blue-200 text-center">
                   <div className="mb-2">🖨️ Sending to print server...</div>
                   <div className="text-sm text-gray-600">Please wait while your document is sent</div>
@@ -804,7 +804,7 @@ export default function PrintingStatus({ job }: Props) {
           )}
 
           {/* Info Message - Print Instructions */}
-          {documentLoaded && !isCurrentDocumentPrinted && (status === 'pending' || status === 'preview') && (
+          {documentLoaded && !isCurrentDocumentPrinted && status === 'preview' && (
             <>
               <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
                 <p className="text-xs md:text-sm text-blue-800 text-center font-semibold">

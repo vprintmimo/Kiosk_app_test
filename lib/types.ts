@@ -55,6 +55,7 @@ export interface PrintJob {
   userName?: string; // User's display name or name
   paymentStatus: 'pending' | 'completed' | 'failed';
   amount: number;
+  error?: string; // Error message when status === 'failed'
 }
 
 export interface KioskSettings {
