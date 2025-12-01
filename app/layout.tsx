@@ -22,7 +22,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${playfair.variable} ${inter.className} min-h-screen overflow-y-auto`}>
+      <body 
+        className={`${inter.variable} ${playfair.variable} ${inter.className} min-h-screen overflow-y-auto`}
+        suppressHydrationWarning
+      >
         {children}
         <ToasterProvider />
       </body>

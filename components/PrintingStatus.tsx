@@ -302,27 +302,38 @@ export default function PrintingStatus({ job }: Props) {
       });
 
       // Map Firestore status to component status
-      if (newStatus === 'pending') {
+      // IMPORTANT: Don't auto-trigger printing - user must click Print button
+      if (newStatus === 'pending' || newStatus === 'ready') {
         setStatus('preview');
         setProgress(20);
         setPrinterStatus('ready');
         // Don't show toast - user will click Print button
       } else if (newStatus === 'processing') {
-        setStatus('processing');
-        setProgress(40);
-        setPrinterStatus('printing');
-        toast.info('Preparing document...', { duration: 2000 });
-      } else if (newStatus === 'printing') {
-        setStatus('printing');
-        setProgress(70);
-        setPrinterStatus('printing');
-        toast.info('Sending print job to server...', { duration: 2000 });
-      } else if (newStatus === 'completed') {
-        setStatus('completed');
-        setProgress(100);
+        setStatus('preview'); // Show preview instead of processing
+        setProgress(20);
         setPrinterStatus('ready');
-        playSound('success');
-        toast.success('Print completed successfully!', { duration: 3000 });
+      } else if (newStatus === 'printing') {
+        // Only update to printing if user already clicked print button (status is already 'printing')
+        // Otherwise, keep showing preview so user can click the button
+        if (status === 'printing') {
+          setProgress(70);
+          setPrinterStatus('printing');
+          toast.info('Sending print job to server...', { duration: 2000 });
+        } else {
+          // Firestore says printing but user hasn't clicked - show preview
+          setStatus('preview');
+          setProgress(20);
+          setPrinterStatus('ready');
+        }
+      } else if (newStatus === 'completed') {
+        // Only show completed if we were actually printing
+        if (status === 'printing' || status === 'preview') {
+          setStatus('completed');
+          setProgress(100);
+          setPrinterStatus('ready');
+          playSound('success');
+          toast.success('Print completed successfully!', { duration: 3000 });
+        }
         
         // Mark all documents as printed
         setPrintedDocuments(new Set(availableDocuments.map((_, idx) => idx)));
@@ -351,24 +362,26 @@ export default function PrintingStatus({ job }: Props) {
       setCurrentJob(updatedJob);
     });
 
-    // Initial status check
+    // Initial status check - Always start in preview mode for user to review and click print
     const currentStatus = job.status || 'pending';
-    if (currentStatus === 'pending') {
+    if (currentStatus === 'pending' || currentStatus === 'ready') {
       setStatus('preview');
       setProgress(20);
       // Don't show toast - user will click Print button when ready
     } else if (currentStatus === 'processing') {
-      setStatus('processing');
-      setProgress(40);
+      setStatus('preview'); // Show preview instead of processing
+      setProgress(20);
     } else if (currentStatus === 'printing') {
-      setStatus('printing');
-      setProgress(70);
+      // If job is already printing, still show preview so user can see what's happening
+      // But don't auto-trigger - only show status
+      setStatus('preview');
+      setProgress(20);
     } else if (currentStatus === 'completed') {
       setStatus('completed');
       setProgress(100);
     } else if (currentStatus === 'failed') {
-      setStatus('failed');
-      setProgress(0);
+      setStatus('preview'); // Show preview so user can retry
+      setProgress(20);
     }
 
     // Cleanup listener on unmount
@@ -469,11 +482,14 @@ export default function PrintingStatus({ job }: Props) {
         //   jobId: job.id,
         //   method: printResult.method || 'unknown',
         // });
-        console.error('[PrintingStatus] handlePrint:failed', {
+        const errorDetails = {
           error: printResult.error || 'Unknown error',
           jobId: job.id,
           method: printResult.method || 'unknown',
-        });
+          documentUrl: currentDocument.url?.substring(0, 100) || 'NO URL',
+          documentName: currentDocument.name,
+        };
+        console.error('[PrintingStatus] handlePrint:failed', errorDetails);
 
         setStatus('failed');
         setProgress(0);

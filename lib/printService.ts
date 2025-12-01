@@ -2035,10 +2035,21 @@ export class PrintService {
     
     return new Promise(async (resolve) => {
       try {
-        // logger.event('PrintService', 'printWithFastAPI:start', {
-        //   jobId: job.id,
-        //   documentUrl: documentUrl.substring(0, 100) + '...',
-        // });
+        // Validate inputs
+        if (!documentUrl) {
+          const errorMsg = 'Document URL is required';
+          console.error('[PrintService] printWithFastAPI:validation-error', {
+            jobId: job.id,
+            error: errorMsg,
+          });
+          resolve({ 
+            success: false, 
+            method: 'fastapi-print-failed',
+            error: errorMsg,
+          });
+          return;
+        }
+
         console.log('[PrintService] printWithFastAPI:start', {
           jobId: job.id,
           documentUrl: documentUrl.substring(0, 100) + '...',
@@ -2059,17 +2070,44 @@ export class PrintService {
         // Send document URL to proxy, which will:
         // 1. Download PDF from Firebase Storage (server-side, no CORS)
         // 2. Forward to FastAPI server
-        const printResponse = await fetch(proxyUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'accept': 'application/json',
-          },
-          body: JSON.stringify({
-            documentUrl,
-            fileName,
-          }),
-        });
+        let printResponse: Response;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+        
+        try {
+          printResponse = await fetch(proxyUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'accept': 'application/json',
+            },
+            body: JSON.stringify({
+              documentUrl,
+              fileName,
+              printSettings: job.printSettings, // Include print settings
+            }),
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+        } catch (fetchError: any) {
+          clearTimeout(timeoutId);
+          // Handle network errors (fetch failures)
+          const errorMsg = fetchError?.message || fetchError?.name || 'Network error';
+          const errorDetails = {
+            error: errorMsg,
+            errorType: fetchError?.name || 'FetchError',
+            jobId: job.id,
+            proxyUrl,
+            isNetworkError: true,
+          };
+          console.error('[PrintService] printWithFastAPI:network-error', errorDetails);
+          resolve({ 
+            success: false, 
+            method: 'fastapi-print-failed',
+            error: `Network error: ${errorMsg}. Please check if the print server is running.`,
+          });
+          return;
+        }
         
         console.log('📡 [PrintService] Proxy response received:', {
           status: printResponse.status,
@@ -2078,35 +2116,55 @@ export class PrintService {
         });
 
         if (!printResponse.ok) {
-          let errorText;
+          let errorText = printResponse.statusText;
           try {
             const errorData = await printResponse.json();
-            errorText = errorData.error || errorData.message || printResponse.statusText;
-          } catch {
-            errorText = await printResponse.text() || printResponse.statusText;
+            errorText = errorData.error || errorData.message || errorData.detail || printResponse.statusText;
+          } catch (parseError) {
+            try {
+              errorText = await printResponse.text() || printResponse.statusText;
+            } catch (textError) {
+              errorText = `HTTP ${printResponse.status}: ${printResponse.statusText}`;
+            }
           }
           
-          console.error('[PrintService] printWithFastAPI:server-error', {
+          const errorDetails = {
             status: printResponse.status,
             statusText: printResponse.statusText,
             error: errorText,
             jobId: job.id,
+            proxyUrl,
+          };
+          console.error('[PrintService] printWithFastAPI:server-error', errorDetails);
+          resolve({ 
+            success: false, 
+            method: 'fastapi-print-failed',
+            error: `Print server error (${printResponse.status}): ${errorText}`,
           });
-          throw new Error(`Print server error: ${printResponse.status} ${printResponse.statusText} - ${errorText}`);
+          return;
         }
 
-        // Step 5: Parse response
+        // Parse response
         let result;
         try {
           result = await printResponse.json();
-        } catch (parseError) {
+        } catch (parseError: any) {
           // If response is not JSON, that's okay - just log it
-          const textResponse = await printResponse.text();
-          console.log('[PrintService] printWithFastAPI:non-json-response', {
-            response: textResponse,
-            jobId: job.id,
-          });
-          result = { success: true, message: textResponse || 'Print job sent successfully' };
+          try {
+            const textResponse = await printResponse.text();
+            console.log('[PrintService] printWithFastAPI:non-json-response', {
+              response: textResponse,
+              jobId: job.id,
+            });
+            result = { success: true, message: textResponse || 'Print job sent successfully' };
+          } catch (textError: any) {
+            // If we can't read the response at all, assume success
+            console.warn('[PrintService] printWithFastAPI:unable-to-read-response', {
+              jobId: job.id,
+              error: textError?.message || 'Unknown error',
+            });
+            result = { success: true, message: 'Print job sent (response unreadable)' };
+          }
         }
 
         console.log('[PrintService] printWithFastAPI:success', {
@@ -2120,21 +2178,22 @@ export class PrintService {
         });
 
       } catch (error: any) {
+        // Improved error handling with proper serialization
         const errorMessage = error?.message || String(error) || 'Unknown error';
         const errorStack = error?.stack || 'No stack trace available';
+        const errorName = error?.name || 'Error';
+        const errorType = typeof error;
         
-        // logger.error('PrintService', 'printWithFastAPI:error', {
-        //   error: errorMessage,
-        //   stack: errorStack,
-        //   jobId: job.id,
-        //   errorType: error?.name || typeof error,
-        // });
-        console.error('[PrintService] printWithFastAPI:error', {
+        const errorDetails = {
           error: errorMessage,
+          errorName,
+          errorType,
           stack: errorStack,
           jobId: job.id,
-          errorType: error?.name || typeof error,
-        });
+          documentUrl: documentUrl?.substring(0, 100) || 'NO URL',
+        };
+        
+        console.error('[PrintService] printWithFastAPI:error', errorDetails);
         resolve({ 
           success: false, 
           method: 'fastapi-print-failed',

@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { documentUrl, fileName } = body;
+    const { documentUrl, fileName, printSettings } = body;
     
     if (!documentUrl) {
       return NextResponse.json(
@@ -23,6 +23,11 @@ export async function POST(request: NextRequest) {
     
     // Get FastAPI server URL from environment variable
     const fastApiUrl = process.env.NEXT_PUBLIC_FASTAPI_PRINT_URL || 'http://192.168.29.3:8000/print';
+    
+    console.log('[API] Download and Forward: FastAPI URL Configuration', {
+      fastApiUrl,
+      envVar: process.env.NEXT_PUBLIC_FASTAPI_PRINT_URL || 'not set (using default)',
+    });
     
     // Step 1: Download PDF from Firebase Storage (server-side, no CORS)
     console.log('[API] Download and Forward: Fetching PDF from Firebase Storage');
@@ -66,21 +71,78 @@ export async function POST(request: NextRequest) {
     const pdfFile = new File([pdfBlob], fileName || 'document.pdf', { type: 'application/pdf' });
     formData.append('file', pdfFile, fileName || 'document.pdf');
     
+    // Add print settings to FormData (both as JSON and individual fields for compatibility)
+    if (printSettings) {
+      // Add as JSON string for servers that expect it
+      formData.append('printSettings', JSON.stringify(printSettings));
+      
+      // Also add individual fields for servers that expect them separately
+      formData.append('copies', String(printSettings.copies || 1));
+      formData.append('orientation', printSettings.orientation || 'portrait');
+      formData.append('color', String(printSettings.color || false));
+      formData.append('duplex', String(printSettings.duplex || false));
+      formData.append('paperSize', printSettings.paperSize || 'A4');
+    } else {
+      // Default values if no print settings provided
+      formData.append('copies', '1');
+      formData.append('orientation', 'portrait');
+      formData.append('color', 'false');
+      formData.append('duplex', 'false');
+      formData.append('paperSize', 'A4');
+    }
+    
     console.log('[API] Download and Forward: Forwarding to FastAPI', {
       fastApiUrl,
       fileName: fileName || 'document.pdf',
       fileSize: pdfBlob.size,
+      printSettings: printSettings || 'default',
     });
     
-    // Step 4: Forward to FastAPI server
-    const printResponse = await fetch(fastApiUrl, {
-      method: 'POST',
-      headers: {
-        'accept': 'application/json',
-        // Don't set Content-Type - let fetch set it with boundary
-      },
-      body: formData,
-    });
+    // Step 4: Forward to FastAPI server with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+    
+    let printResponse: Response;
+    try {
+      printResponse = await fetch(fastApiUrl, {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          // Don't set Content-Type - let fetch set it with boundary
+        },
+        body: formData,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+    } catch (fetchError: any) {
+      clearTimeout(timeoutId);
+      
+      // Handle network errors
+      const errorName = fetchError?.name || 'NetworkError';
+      const errorMessage = fetchError?.message || 'Failed to connect to print server';
+      
+      console.error('[API] Download and Forward: Network error connecting to FastAPI', {
+        error: errorMessage,
+        errorName,
+        fastApiUrl,
+        possibleCauses: [
+          'FastAPI server is not running',
+          'Incorrect IP address or port',
+          'Network connectivity issue',
+          'Firewall blocking connection',
+        ],
+      });
+      
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot connect to print server at ${fastApiUrl}`,
+          detail: `Network error: ${errorMessage}. Please ensure the FastAPI print server is running and accessible at ${fastApiUrl}`,
+          errorType: 'network_error',
+        },
+        { status: 503 } // Service Unavailable
+      );
+    }
     
     console.log('[API] Download and Forward: FastAPI response', {
       status: printResponse.status,
@@ -108,15 +170,22 @@ export async function POST(request: NextRequest) {
     );
     
   } catch (error: any) {
+    const errorMessage = error?.message || String(error) || 'Unknown error';
+    const errorName = error?.name || 'Error';
+    const errorStack = error?.stack || 'No stack trace';
+    
     console.error('[API] Download and Forward: Error', {
-      error: error.message,
-      stack: error.stack,
+      error: errorMessage,
+      errorName,
+      stack: errorStack,
+      errorType: typeof error,
     });
     
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Failed to process print request',
+        error: errorMessage,
+        detail: 'Failed to process print request. Please check if the print server is running and accessible.',
       },
       { status: 500 }
     );
