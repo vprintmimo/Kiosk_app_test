@@ -2076,18 +2076,18 @@ export class PrintService {
         
         try {
           printResponse = await fetch(proxyUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'accept': 'application/json',
-            },
-            body: JSON.stringify({
-              documentUrl,
-              fileName,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'accept': 'application/json',
+          },
+          body: JSON.stringify({
+            documentUrl,
+            fileName,
               printSettings: job.printSettings, // Include print settings
-            }),
+          }),
             signal: controller.signal,
-          });
+        });
           clearTimeout(timeoutId);
         } catch (fetchError: any) {
           clearTimeout(timeoutId);
@@ -2122,7 +2122,7 @@ export class PrintService {
             errorText = errorData.error || errorData.message || errorData.detail || printResponse.statusText;
           } catch (parseError) {
             try {
-              errorText = await printResponse.text() || printResponse.statusText;
+            errorText = await printResponse.text() || printResponse.statusText;
             } catch (textError) {
               errorText = `HTTP ${printResponse.status}: ${printResponse.statusText}`;
             }
@@ -2151,12 +2151,12 @@ export class PrintService {
         } catch (parseError: any) {
           // If response is not JSON, that's okay - just log it
           try {
-            const textResponse = await printResponse.text();
-            console.log('[PrintService] printWithFastAPI:non-json-response', {
-              response: textResponse,
-              jobId: job.id,
-            });
-            result = { success: true, message: textResponse || 'Print job sent successfully' };
+          const textResponse = await printResponse.text();
+          console.log('[PrintService] printWithFastAPI:non-json-response', {
+            response: textResponse,
+            jobId: job.id,
+          });
+          result = { success: true, message: textResponse || 'Print job sent successfully' };
           } catch (textError: any) {
             // If we can't read the response at all, assume success
             console.warn('[PrintService] printWithFastAPI:unable-to-read-response', {

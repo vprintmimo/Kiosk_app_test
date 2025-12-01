@@ -161,8 +161,8 @@ select:-webkit-autofill {
   max-height: calc(100vh - 4rem); /* Account for header */
 }
 
-/* Tab M9 Landscape: 1340x800 */
-@media screen and (min-width: 1280px) and (max-width: 1400px) and (min-height: 750px) and (max-height: 850px) {
+/* Tablet / small desktop landscape (covers Tab M9 + similar) */
+@media screen and (min-width: 900px) and (max-width: 1400px) {
   body {
     font-size: 14px;
   }
@@ -184,16 +184,16 @@ select:-webkit-autofill {
   h1 { font-size: 1.75rem !important; }
   h2 { font-size: 1.5rem !important; }
   h3 { font-size: 1.25rem !important; }
-  
-  /* MIMO text size for Tab M9 (1340x800) */
+
+  /* MIMO text size for tablets */
   .mimo-logo {
-    font-size: 8rem !important;
-    line-height: 0.85 !important;
+    font-size: 5.5rem !important;
+    line-height: 0.9 !important;
   }
   
-  /* Sub-header adjustment for Tab M9 */
+  /* Sub-header adjustment for tablets */
   .mimo-subheader {
-    font-size: 2.5rem !important;
+    font-size: 2.25rem !important;
   }
   
   /* TokenInput optimizations for Tab M9 */

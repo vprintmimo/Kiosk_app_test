@@ -140,8 +140,11 @@ export default function MainKiosk() {
               WELCOME TO
             </p>
 
-            {/* MIMO Logo - Much Bigger as Main Brand Title/Header */}
-            <h1 className="mimo-logo text-9xl md:text-[16rem] lg:text-[20rem] xl:text-[24rem] font-black uppercase leading-none mb-4 md:mb-6 text-white tracking-tighter drop-shadow-2xl" style={{ lineHeight: '0.85', textShadow: '0 0 40px rgba(255,255,255,0.3)' }}>
+            {/* MIMO Logo - Main Brand Title/Header */}
+            <h1
+              className="mimo-logo text-6xl md:text-7xl lg:text-8xl xl:text-9xl font-black uppercase leading-none mb-4 md:mb-6 text-white tracking-tighter drop-shadow-2xl"
+              style={{ lineHeight: '0.9', textShadow: '0 0 40px rgba(255,255,255,0.3)' }}
+            >
               MIMO
             </h1>
 

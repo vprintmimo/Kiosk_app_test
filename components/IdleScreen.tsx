@@ -38,31 +38,31 @@ export default function IdleScreen() {
     >
       {/* Animated Background */}
       {isMounted && (
-        <div className="absolute inset-0">
+      <div className="absolute inset-0">
           {sparklePositions.map((pos, i) => (
-            <motion.div
-              key={i}
-              initial={{ 
+          <motion.div
+            key={i}
+            initial={{ 
                 x: pos.x,
                 y: pos.y,
-                scale: 0 
-              }}
-              animate={{ 
+              scale: 0 
+            }}
+            animate={{ 
                 y: [null, Math.random() * (typeof window !== 'undefined' ? window.innerHeight : 800)],
-                scale: [0, 1, 0],
-                opacity: [0, 1, 0]
-              }}
-              transition={{
+              scale: [0, 1, 0],
+              opacity: [0, 1, 0]
+            }}
+            transition={{
                 duration: pos.duration,
-                repeat: Infinity,
+              repeat: Infinity,
                 delay: pos.delay,
-              }}
-              className="absolute"
-            >
-              <Sparkles className="w-6 h-6 text-white/30" />
-            </motion.div>
-          ))}
-        </div>
+            }}
+            className="absolute"
+          >
+            <Sparkles className="w-6 h-6 text-white/30" />
+          </motion.div>
+        ))}
+      </div>
       )}
 
       {/* Main Content */}
