@@ -74,7 +74,8 @@ export async function POST(request: NextRequest) {
     // Add print settings to FormData (both as JSON and individual fields for compatibility)
     if (printSettings) {
       // Add as JSON string for servers that expect it
-      formData.append('printSettings', JSON.stringify(printSettings));
+      // NOTE: FastAPI backend expects the field name "settings"
+      formData.append('settings', JSON.stringify(printSettings));
       
       // Also add individual fields for servers that expect them separately
       formData.append('copies', String(printSettings.copies || 1));

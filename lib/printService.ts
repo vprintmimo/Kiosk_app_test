@@ -2026,7 +2026,7 @@ export class PrintService {
   static async printWithFastAPI(
     job: PrintJob,
     documentUrl: string
-  ): Promise<{ success: boolean; method: string; error?: string }> {
+  ): Promise<{ success: boolean; method: string; error?: string; jobIdFromServer?: number; rawResult?: any }> {
     console.log('🎯 [PrintService] printWithFastAPI ENTRY POINT', {
       jobId: job.id,
       documentUrl: documentUrl?.substring(0, 100) || 'NO URL',
@@ -2145,7 +2145,7 @@ export class PrintService {
         }
 
         // Parse response
-        let result;
+        let result: any;
         try {
           result = await printResponse.json();
         } catch (parseError: any) {
@@ -2167,14 +2167,19 @@ export class PrintService {
           }
         }
 
+        const jobIdFromServer = typeof result?.job_id === 'number' ? result.job_id : undefined;
+
         console.log('[PrintService] printWithFastAPI:success', {
           jobId: job.id,
+          printServerJobId: jobIdFromServer,
           result,
         });
 
         resolve({ 
           success: true, 
           method: 'fastapi-print-server',
+          jobIdFromServer,
+          rawResult: result,
         });
 
       } catch (error: any) {

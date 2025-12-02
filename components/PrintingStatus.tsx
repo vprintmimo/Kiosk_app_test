@@ -445,28 +445,125 @@ export default function PrintingStatus({ job }: Props) {
       const printResult = await PrintService.printWithFastAPI(job, documentUrl);
       console.log('📥 [PrintingStatus] printWithFastAPI result:', printResult);
 
-      if (printResult.success) {
-        // Mark document as printed
-        const newPrintedDocs = new Set(printedDocuments);
-        newPrintedDocs.add(selectedDocumentIndex);
-        setPrintedDocuments(newPrintedDocs);
+      if (printResult.success && printResult.jobIdFromServer) {
+        const serverJobId = printResult.jobIdFromServer;
 
-        // Update job status to completed
-        await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
-        
-        // Update document printed status in job
-        if (job.documents && job.documents[selectedDocumentIndex]) {
-          // Document printed flag will be updated via Firestore listener
-        }
+        toast.info('Print job queued. Tracking status...', {
+          duration: 2000,
+        });
 
-        setStatus('completed');
-        setProgress(100);
-        
-        toast.success('Print job sent successfully!', {
+        // Poll FastAPI job status via Next.js proxy
+        const maxDurationMs = 60000; // 60 seconds
+        const intervalMs = 2000; // 2 seconds
+        const startTime = Date.now();
+        let lastState: string | undefined = undefined;
+
+        const pollJobStatus = async () => {
+          try {
+            const res = await fetch(`/api/print/job-status?jobId=${serverJobId}`);
+            const data = await res.json();
+
+            if (!res.ok || !data.success) {
+              console.warn('[PrintingStatus] Job status poll failed', {
+                status: res.status,
+                data,
+              });
+              toast.error('Unable to check printer status. Please verify at the printer.', {
+                duration: 4000,
+              });
+              return;
+            }
+
+            const state: string | undefined = data.state;
+
+            if (state && state !== lastState) {
+              lastState = state;
+              toast.info(`Print status: ${state}`, { duration: 2000 });
+            }
+
+            if (state === 'completed') {
+              // Mark document as printed
+              const newPrintedDocs = new Set(printedDocuments);
+              newPrintedDocs.add(selectedDocumentIndex);
+              setPrintedDocuments(newPrintedDocs);
+
+              // Update job status to completed
+              await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+
+              setStatus('completed');
+              setProgress(100);
+
+              toast.success('Print completed on printer!', {
+                duration: 3000,
+              });
+
+              // Log activity
+              await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
+                jobId: job.id,
+                documentIndex: selectedDocumentIndex,
+                documentName: currentDocument.name,
+                printMethod: 'fastapi-print-server',
+              });
+
+              // Play success sound
+              playSound('success');
+              return;
+            }
+
+            if (state === 'canceled' || state === 'aborted' || state === 'stopped') {
+              setStatus('failed');
+              setProgress(0);
+              toast.error(`Print ${state}. Please contact support.`, {
+                duration: 4000,
+              });
+
+              await KioskService.logActivity(KIOSK_ID, 'print_job_failed', {
+                jobId: job.id,
+                documentIndex: selectedDocumentIndex,
+                documentName: currentDocument.name,
+                error: `Job state: ${state}`,
+                printMethod: 'fastapi-print-server',
+              });
+              return;
+            }
+
+            // Continue polling if within time limit
+            if (Date.now() - startTime < maxDurationMs) {
+              setTimeout(pollJobStatus, intervalMs);
+            } else {
+              toast.warning('Print status unknown (timeout). Please check printer.', {
+                duration: 4000,
+              });
+            }
+          } catch (pollError: any) {
+            console.error('[PrintingStatus] Job status polling error', {
+              error: pollError?.message || String(pollError),
+            });
+            toast.error('Error checking print status. Please check printer.', {
+              duration: 4000,
+            });
+          }
+        };
+
+        // While polling, keep UI in printing state
+        setStatus('printing');
+        setProgress(60);
+        toast.info('Printer is processing your job...', {
           duration: 3000,
         });
 
-        // Log activity
+        void pollJobStatus();
+      } else if (printResult.success) {
+        // Fallback: no jobId from server, treat as fire-and-forget
+        setStatus('completed');
+        setProgress(100);
+
+        toast.success('Print job sent to server!', {
+          duration: 3000,
+        });
+
+        await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+
         await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
           jobId: job.id,
           documentIndex: selectedDocumentIndex,
@@ -474,7 +571,6 @@ export default function PrintingStatus({ job }: Props) {
           printMethod: 'fastapi-print-server',
         });
 
-        // Play success sound
         playSound('success');
       } else {
         // logger.error('PrintingStatus', 'handlePrint:failed', {
