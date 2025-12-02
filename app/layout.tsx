@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import ToasterProvider from '@/components/ToasterProvider';
+import { Analytics } from '@vercel/analytics/next';
 
 export const metadata: Metadata = {
   title: 'VPrint Kiosk',
@@ -17,6 +18,7 @@ export default function RootLayout({
       <body className="min-h-screen overflow-y-auto" suppressHydrationWarning>
         {children}
         <ToasterProvider />
+        <Analytics />
       </body>
     </html>
   );
