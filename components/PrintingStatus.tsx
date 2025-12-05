@@ -565,26 +565,6 @@ export default function PrintingStatus({ job }: Props) {
           playSound('success');
         }
       } else {
-            toast.success('All documents printed!', {
-              duration: 4000,
-            });
-            
-            // All documents printed - mark job as completed and return to main screen
-            setTimeout(async () => {
-              await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
-              await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
-          jobId: job.id,
-                totalDocuments: availableDocuments.length,
-              });
-              
-              setTimeout(() => {
-                setCurrentJob(null);
-                setPrinterStatus('ready');
-              }, 5000);
-            }, 10000); // 10 seconds delay before marking as completed
-          }
-        }, 5000); // Wait 5 seconds for print to complete
-      } else {
         // Print failed
         if (progressInterval) clearInterval(progressInterval);
 
