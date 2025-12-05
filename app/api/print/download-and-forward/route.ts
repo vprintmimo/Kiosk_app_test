@@ -3,11 +3,16 @@ import { NextRequest, NextResponse } from 'next/server';
 /**
  * Download PDF from URL and forward to FastAPI print server
  * This bypasses CORS by handling both download and forwarding server-side
+ * 
+ * Note: This route is excluded from static export (Capacitor builds).
+ * In Capacitor, the frontend calls FastAPI directly.
  */
+export const dynamic = 'force-dynamic';
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { documentUrl, fileName, printSettings } = body;
+    const { documentUrl, fileName, printSettings, clientJobId } = body;
     
     if (!documentUrl) {
       return NextResponse.json(
@@ -70,12 +75,15 @@ export async function POST(request: NextRequest) {
     const formData = new FormData();
     const pdfFile = new File([pdfBlob], fileName || 'document.pdf', { type: 'application/pdf' });
     formData.append('file', pdfFile, fileName || 'document.pdf');
-    
+
     // Add print settings to FormData (both as JSON and individual fields for compatibility)
     if (printSettings) {
-      // Add as JSON string for servers that expect it
+      // Primary field FastAPI backend expects
+      formData.append('settings', JSON.stringify(printSettings));
+
+      // Also add as alternate name for compatibility if backend uses a different key
       formData.append('printSettings', JSON.stringify(printSettings));
-      
+
       // Also add individual fields for servers that expect them separately
       formData.append('copies', String(printSettings.copies || 1));
       formData.append('orientation', printSettings.orientation || 'portrait');
@@ -89,6 +97,11 @@ export async function POST(request: NextRequest) {
       formData.append('color', 'false');
       formData.append('duplex', 'false');
       formData.append('paperSize', 'A4');
+    }
+
+    // Pass through kiosk job ID so FastAPI can echo it back
+    if (clientJobId) {
+      formData.append('client_job_id', String(clientJobId));
     }
     
     console.log('[API] Download and Forward: Forwarding to FastAPI', {

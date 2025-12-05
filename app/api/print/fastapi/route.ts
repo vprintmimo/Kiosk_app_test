@@ -3,7 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 /**
  * Proxy endpoint for FastAPI print server
  * This bypasses CORS by making the request server-side
+ * 
+ * Note: This route is excluded from static export (Capacitor builds).
+ * In Capacitor, the frontend calls FastAPI directly.
  */
+export const dynamic = 'force-dynamic';
+
 export async function POST(request: NextRequest) {
   try {
     // Get FastAPI server URL from environment variable
@@ -84,6 +89,7 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
 
 
 

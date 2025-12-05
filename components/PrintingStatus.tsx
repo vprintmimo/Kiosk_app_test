@@ -14,6 +14,9 @@ import PrintSettings from './PrintSettings';
 import { Button } from './ui/button';
 import { Capacitor } from '@capacitor/core';
 import { AccessibilitySetup } from '@/lib/accessibilitySetup';
+import { DocumentLoader, LoadedDocument } from '@/lib/documentLoader';
+import { FileTypeUtils } from '@/lib/fileTypeUtils';
+import { documentCache } from '@/lib/documentCache';
 
 const KIOSK_ID = process.env.NEXT_PUBLIC_KIOSK_ID || 'KIOSK_001';
 
@@ -30,6 +33,8 @@ export default function PrintingStatus({ job }: Props) {
   const [hoveredRating, setHoveredRating] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedDocumentIndex, setSelectedDocumentIndex] = useState(0);
+  const [loadedDocument, setLoadedDocument] = useState<LoadedDocument | null>(null);
+  const [isLoadingDocument, setIsLoadingDocument] = useState(true);
   
   // Initialize printed documents from job data (if documents already have printed flag)
   const initialPrintedDocs = useMemo(() => {
@@ -105,6 +110,93 @@ export default function PrintingStatus({ job }: Props) {
     }
   }, [isCurrentDocumentPrinted, unprintedCount, availableDocuments, printedDocuments]);
 
+  // Load document with caching - optimized for instant cache loading
+  useEffect(() => {
+    let blobUrl: string | null = null;
+    let isMounted = true;
+
+    const loadDoc = async () => {
+      setIsLoadingDocument(true);
+      setDocumentLoaded(false);
+      
+      try {
+        // Check cache first for instant loading
+        const cached = await documentCache.get(currentDocument.url);
+        
+        if (cached && isMounted) {
+          // Instant load from cache - no waiting!
+          const blobUrl = URL.createObjectURL(cached.blob);
+          const info = FileTypeUtils.getFileTypeInfo(currentDocument.url, cached.mimeType);
+          
+          setLoadedDocument({
+            url: currentDocument.url,
+            blob: cached.blob,
+            blobUrl,
+            type: cached.type,
+            info,
+            cached: true,
+            loadTime: 0, // Instant from cache
+          });
+          
+          // Mark as loaded immediately for cached documents
+          setDocumentLoaded(true);
+          setIsLoadingDocument(false);
+          
+          logger.info('PrintingStatus', 'Document loaded instantly from cache', {
+            url: currentDocument.url.substring(0, 50),
+          });
+          
+          return;
+        }
+        
+        // Not in cache - download it
+        const loaded = await DocumentLoader.load(currentDocument.url, {
+          name: currentDocument.name,
+        });
+        
+        if (!isMounted) {
+          // Component unmounted, clean up
+          DocumentLoader.revokeBlobUrl(loaded.blobUrl);
+          return;
+        }
+        
+        setLoadedDocument(loaded);
+        blobUrl = loaded.blobUrl;
+        
+        // Log performance
+        logger.info('PrintingStatus', 'Document downloaded and cached', {
+          url: currentDocument.url.substring(0, 50),
+          loadTime: `${loaded.loadTime.toFixed(0)}ms`,
+          type: loaded.type,
+        });
+      } catch (error) {
+        console.error('Failed to load document:', error);
+        logger.error('PrintingStatus', 'Document load failed', {
+          url: currentDocument.url.substring(0, 50),
+          error: error instanceof Error ? error.message : String(error),
+        });
+        
+        // Fallback: set document as loaded even if caching failed
+        if (isMounted) {
+          setDocumentLoaded(true);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingDocument(false);
+        }
+      }
+    };
+
+    loadDoc();
+
+    return () => {
+      isMounted = false;
+      if (blobUrl) {
+        DocumentLoader.revokeBlobUrl(blobUrl);
+      }
+    };
+  }, [currentDocument.url, currentDocument.name]);
+
   // Update print settings helper
   const updatePrintSetting = async <K extends keyof PrintJob['printSettings']>(
     key: K,
@@ -140,25 +232,14 @@ export default function PrintingStatus({ job }: Props) {
   const printType = printSettings.duplex ? 'Duplex' : 'Single';
   const copies = printSettings.copies || 1;
 
-  // Helper function to get PDF URL with toolbar disabled and orientation-based view
-  // Updated to reflect current print settings (orientation)
+  // Helper function to get preview URL using FileTypeUtils
   const getPreviewUrl = (url: string, page?: number): string => {
-    const viewParam = printSettings.orientation === 'landscape' ? 'FitV' : 'FitH';
-    const pageParam = page ? `page=${page}&` : '';
-    
-    // If it's a Google Docs Viewer URL, modify it
-    if (url.includes('docs.google.com/viewer')) {
-      return url.includes('embedded=true') 
-        ? url.replace(/embedded=[^&]*/, 'embedded=true&toolbar=0&navpanes=0&statusbar=0')
-        : `${url}${url.includes('?') ? '&' : '?'}embedded=true&toolbar=0&navpanes=0&statusbar=0`;
-    }
-    // For direct PDF URLs, add parameters to disable toolbar and status bar, enable scrolling, and fit based on orientation
-    // Using same approach as printing_kiosk: toolbar=0&statusbar=0&navpanes=0&view=FitH/FitV&scrollbar=1
-    if (url.toLowerCase().endsWith('.pdf')) {
-      return `${url}#${pageParam}toolbar=0&statusbar=0&navpanes=0&view=${viewParam}&scrollbar=1`;
-    }
-    // For Firebase Storage or other URLs, try to disable toolbar and status bar
-    return `${url}#${pageParam}toolbar=0&statusbar=0&navpanes=0&view=${viewParam}&scrollbar=1`;
+    return FileTypeUtils.getPreviewUrl(
+      url, 
+      fileTypeInfo.type, 
+      page, 
+      printSettings.orientation
+    );
   };
 
   // Get print-ready URL with all settings applied (for iframe printing)
@@ -177,16 +258,14 @@ export default function PrintingStatus({ job }: Props) {
     return `${url}?${params.toString()}`;
   };
 
-  // Check if document is PDF or image
-  const isPdf = useMemo(() => {
-    const url = currentDocument.url.toLowerCase();
-    return url.endsWith('.pdf') || url.includes('application/pdf');
+  // Get file type information using the new utility
+  const fileTypeInfo = useMemo(() => {
+    return FileTypeUtils.getFileTypeInfo(currentDocument.url);
   }, [currentDocument.url]);
 
-  const isImage = useMemo(() => {
-    const url = currentDocument.url.toLowerCase();
-    return url.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/);
-  }, [currentDocument.url]);
+  // Check if document is PDF or image (for backward compatibility)
+  const isPdf = fileTypeInfo.type === 'pdf';
+  const isImage = fileTypeInfo.type === 'image';
 
   // Get total pages for preview
   const totalPagesForPreview = currentDocument.pages || 1;
@@ -446,36 +525,93 @@ export default function PrintingStatus({ job }: Props) {
       console.log('📥 [PrintingStatus] printWithFastAPI result:', printResult);
 
       if (printResult.success) {
-        // Mark document as printed
-        const newPrintedDocs = new Set(printedDocuments);
-        newPrintedDocs.add(selectedDocumentIndex);
-        setPrintedDocuments(newPrintedDocs);
+        // If we have a CUPS job id from FastAPI, poll its status to reflect real printer state
+        if (printResult.cupsJobId != null && !Number.isNaN(printResult.cupsJobId)) {
+          console.log('🕒 [PrintingStatus] Polling FastAPI job status', {
+            cupsJobId: printResult.cupsJobId,
+          });
 
-        // Update job status to completed
-        await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
-        
-        // Update document printed status in job
-        if (job.documents && job.documents[selectedDocumentIndex]) {
-          // Document printed flag will be updated via Firestore listener
+          setStatus('printing');
+          setProgress(60);
+          setPrinterStatus('printing');
+
+          const { finalState } = await PrintService.waitForFastAPIJob(printResult.cupsJobId);
+          console.log('✅ [PrintingStatus] FastAPI job final state', {
+            cupsJobId: printResult.cupsJobId,
+            finalState,
+          });
+
+          if (finalState === 'completed') {
+            // Mark document as printed locally
+            const newPrintedDocs = new Set(printedDocuments);
+            newPrintedDocs.add(selectedDocumentIndex);
+            setPrintedDocuments(newPrintedDocs);
+
+            // Update Firestore job status to completed
+            await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+
+            setStatus('completed');
+            setProgress(100);
+            setPrinterStatus('ready');
+
+            toast.success('Print completed successfully!', {
+              duration: 3000,
+            });
+
+            await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
+              jobId: job.id,
+              documentIndex: selectedDocumentIndex,
+              documentName: currentDocument.name,
+              printMethod: 'fastapi-print-server',
+              cupsJobId: printResult.cupsJobId,
+            });
+
+            playSound('success');
+          } else {
+            // Any non-completed terminal state from CUPS is treated as failure
+            await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
+
+            setStatus('failed');
+            setProgress(0);
+            setPrinterStatus('error');
+
+            const msg = `Print failed (printer state: ${finalState})`;
+            toast.error(msg, { duration: 5000 });
+            playSound('error');
+
+            await KioskService.logActivity(KIOSK_ID, 'print_job_failed', {
+              jobId: job.id,
+              documentIndex: selectedDocumentIndex,
+              documentName: currentDocument.name,
+              printMethod: 'fastapi-print-server',
+              cupsJobId: printResult.cupsJobId,
+              printerState: finalState,
+            });
+          }
+        } else {
+          // Fallback: legacy behavior when server doesn't return a CUPS job id
+          const newPrintedDocs = new Set(printedDocuments);
+          newPrintedDocs.add(selectedDocumentIndex);
+          setPrintedDocuments(newPrintedDocs);
+
+          await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+
+          setStatus('completed');
+          setProgress(100);
+
+          toast.success('Print job sent successfully!', {
+            duration: 3000,
+          });
+
+          await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
+            jobId: job.id,
+            documentIndex: selectedDocumentIndex,
+            documentName: currentDocument.name,
+            printMethod: 'fastapi-print-server',
+          });
+
+          playSound('success');
         }
-
-        setStatus('completed');
-        setProgress(100);
-        
-        toast.success('Print job sent successfully!', {
-          duration: 3000,
-        });
-
-        // Log activity
-        await KioskService.logActivity(KIOSK_ID, 'print_job_completed', {
-          jobId: job.id,
-          documentIndex: selectedDocumentIndex,
-          documentName: currentDocument.name,
-          printMethod: 'fastapi-print-server',
-        });
-
-        // Play success sound
-        playSound('success');
       } else {
         // logger.error('PrintingStatus', 'handlePrint:failed', {
         //   error: printResult.error || 'Unknown error',
@@ -534,12 +670,27 @@ export default function PrintingStatus({ job }: Props) {
   const handleDocumentLoad = async () => {
     setDocumentLoaded(true);
     setProgress(100);
+    setIsLoadingDocument(false);
     
     // Set status to preview when document loads
     if (status === 'processing') {
       setStatus('preview');
     }
   };
+
+  // Update document loaded state when loadedDocument changes (for cached documents)
+  useEffect(() => {
+    if (loadedDocument && loadedDocument.cached) {
+      // Cached documents are ready immediately - don't wait for iframe
+      setDocumentLoaded(true);
+      setProgress(100);
+      setIsLoadingDocument(false);
+      
+      if (status === 'processing') {
+        setStatus('preview');
+      }
+    }
+  }, [loadedDocument, status]);
 
   const getStatusIcon = () => {
     switch (status) {
@@ -834,11 +985,18 @@ export default function PrintingStatus({ job }: Props) {
 
             {/* Enhanced Preview Area with Grayscale, Orientation, and Duplex Preview */}
             <div className="flex-1 relative bg-white/5 backdrop-blur-sm rounded-lg border-2 border-white/20 overflow-auto shadow-inner" style={{ minHeight: '600px', height: 'calc(100vh - 250px)' }}>
-              {!documentLoaded && (
+              {(!documentLoaded || isLoadingDocument) && (
                 <div className="absolute inset-0 flex items-center justify-center bg-gray-50 z-10">
                   <div className="text-center">
                     <Clock className="w-12 h-12 text-gray-400 animate-spin mx-auto mb-2" />
-                    <p className="text-gray-600">Loading document...</p>
+                    <p className="text-gray-600">
+                      {loadedDocument?.cached ? 'Loading from cache...' : 'Loading document...'}
+                    </p>
+                    {loadedDocument && !loadedDocument.cached && (
+                      <p className="text-xs text-gray-500 mt-2">
+                        First time loading - this will be faster next time
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
@@ -876,52 +1034,73 @@ export default function PrintingStatus({ job }: Props) {
 
               {/* Preview Container with Orientation-based Aspect Ratio */}
               <div className="p-4 md:p-6 flex items-center justify-center min-h-full">
-                {printSettings.duplex && totalPagesForPreview > 1 ? (
-                  // Duplex Preview: Show 2 pages side-by-side
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-4xl" style={containerStyle}>
-                    <div className="relative" style={containerStyle}>
-                      {renderSinglePreview(currentDocument.url, effectivePage)}
-                    </div>
-                    <div className="relative" style={containerStyle}>
-                      {renderSinglePreview(currentDocument.url, Math.min(effectivePage + 1, totalPagesForPreview))}
-                    </div>
-                  </div>
-                ) : (
-                  // Single Page Preview
-                  <div className="relative w-full" style={containerStyle}>
-                    {isPdf ? (
-                      <iframe
-                        ref={iframeRef}
-                        title={`preview-${currentDocument.name}-${effectivePage}`}
-                        src={getPreviewUrl(currentDocument.url, effectivePage)}
-                        onLoad={handleDocumentLoad}
-                        style={{ ...contentStyle, border: '0' }}
-                        className="w-full h-full"
-                        key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}`}
-                      />
-                    ) : isImage ? (
-                      <img
-                        ref={iframeRef as any}
-                        src={currentDocument.url}
-                        alt={currentDocument.name}
-                        onLoad={handleDocumentLoad}
-                        style={contentStyle}
-                        className="w-full h-full object-contain"
-                        key={`${selectedDocumentIndex}-${printSettings.orientation}`}
-                      />
-                    ) : (
-                      <iframe
-                        ref={iframeRef}
-                        title={`preview-${currentDocument.name}`}
-                        src={getPreviewUrl(currentDocument.url, effectivePage)}
-                        onLoad={handleDocumentLoad}
-                        style={{ ...contentStyle, border: '0' }}
-                        className="w-full h-full"
-                        key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}`}
-                      />
-                    )}
-                  </div>
-                )}
+                {/* Always use single-frame preview for performance (even in duplex mode) */}
+                <div className="relative w-full" style={containerStyle}>
+                  {/* Use cached blob URL if available, otherwise fallback to original URL */}
+                  {loadedDocument && (() => {
+                    // Always use cached blob URL if available for instant loading
+                    const previewUrl = loadedDocument.blobUrl;
+                    const previewSrc = isPdf || fileTypeInfo.type === 'text' 
+                      ? getPreviewUrl(previewUrl, effectivePage)
+                      : previewUrl;
+
+                    if (isPdf || fileTypeInfo.type === 'text') {
+                      return (
+                        <iframe
+                          ref={iframeRef}
+                          title={`preview-${currentDocument.name}-${effectivePage}`}
+                          src={previewSrc}
+                          onLoad={handleDocumentLoad}
+                          style={{ ...contentStyle, border: '0' }}
+                          className="w-full h-full"
+                          key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}-${loadedDocument.cached ? 'cached' : 'fresh'}`}
+                        />
+                      );
+                    } else if (isImage) {
+                      return (
+                        <img
+                          ref={iframeRef as any}
+                          src={previewSrc}
+                          alt={currentDocument.name}
+                          onLoad={handleDocumentLoad}
+                          style={contentStyle}
+                          className="w-full h-full object-contain"
+                          key={`${selectedDocumentIndex}-${printSettings.orientation}-${loadedDocument.cached ? 'cached' : 'fresh'}`}
+                        />
+                      );
+                    } else {
+                      // For other file types (Word, PowerPoint, etc.), use appropriate viewer
+                      if (fileTypeInfo.previewMethod === 'object') {
+                        // Use Google Docs Viewer for Office files
+                        const viewerUrl = FileTypeUtils.getPreviewUrl(currentDocument.url, fileTypeInfo.type);
+                        return (
+                          <iframe
+                            ref={iframeRef}
+                            title={`preview-${currentDocument.name}`}
+                            src={viewerUrl}
+                            onLoad={handleDocumentLoad}
+                            style={{ ...contentStyle, border: '0' }}
+                            className="w-full h-full"
+                            key={`${selectedDocumentIndex}-${printSettings.orientation}-${loadedDocument.cached ? 'cached' : 'fresh'}`}
+                          />
+                        );
+                      } else {
+                        // Fallback to iframe
+                        return (
+                          <iframe
+                            ref={iframeRef}
+                            title={`preview-${currentDocument.name}`}
+                            src={previewSrc}
+                            onLoad={handleDocumentLoad}
+                            style={{ ...contentStyle, border: '0' }}
+                            className="w-full h-full"
+                            key={`${selectedDocumentIndex}-${printSettings.orientation}-${effectivePage}-${loadedDocument.cached ? 'cached' : 'fresh'}`}
+                          />
+                        );
+                      }
+                    }
+                  })()}
+                </div>
               </div>
             </div>
           </div>

@@ -7,19 +7,82 @@ import { toast } from 'sonner';
 import { useKioskStore } from '@/lib/store';
 import { PrintService } from '@/lib/printService';
 import { validateToken, playSound } from '@/lib/utils';
+import { Capacitor } from '@capacitor/core';
+import Keyboard from '@/src/plugins/KeyboardPlugin';
+import { DocumentLoader } from '@/lib/documentLoader';
 
 export default function TokenInput() {
   const [token, setToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isValid, setIsValid] = useState(false);
   const { setCurrentJob, setError, updateLastActivity } = useKioskStore();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const displayRef = useRef<HTMLDivElement>(null);
 
-  // Auto-focus input on mount
+  // Prevent keyboard from appearing - aggressive prevention for Capacitor/Android
   useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
+    // Hide keyboard immediately on mount (Capacitor only)
+    if (Capacitor.isNativePlatform()) {
+      Keyboard.hide().catch(() => {});
     }
+
+    // Global handler to prevent keyboard on any input focus
+    const preventKeyboard = async (e: Event) => {
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        target.blur();
+        // Force hide keyboard via native plugin
+        if (Capacitor.isNativePlatform()) {
+          Keyboard.hide().catch(() => {});
+        }
+      }
+    };
+
+    // Block all input focus events globally
+    document.addEventListener('focusin', preventKeyboard, true);
+    document.addEventListener('touchstart', async (e: TouchEvent) => {
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.getAttribute('contenteditable') === 'true')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        target.blur();
+        // Hide keyboard via native plugin
+        if (Capacitor.isNativePlatform()) {
+          Keyboard.hide().catch(() => {});
+        }
+      }
+    }, true);
+
+    // Continuously monitor and hide keyboard (for Capacitor)
+    let keyboardCheckInterval: NodeJS.Timeout | null = null;
+    if (Capacitor.isNativePlatform()) {
+      keyboardCheckInterval = setInterval(() => {
+        Keyboard.hide().catch(() => {});
+      }, 100); // Check every 100ms
+    }
+
+    // Also prevent on the display element specifically
+    if (displayRef.current) {
+      displayRef.current.addEventListener('focus', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        displayRef.current?.blur();
+        if (Capacitor.isNativePlatform()) {
+          Keyboard.hide().catch(() => {});
+        }
+      }, true);
+    }
+
+    return () => {
+      document.removeEventListener('focusin', preventKeyboard, true);
+      if (displayRef.current) {
+        displayRef.current.removeEventListener('focus', preventKeyboard, true);
+      }
+      if (keyboardCheckInterval) {
+        clearInterval(keyboardCheckInterval);
+      }
+    };
   }, []);
 
   // Validate token as user types
@@ -58,9 +121,7 @@ export default function TokenInput() {
           description: 'This token may have already been used or does not exist',
         });
         setToken(''); // Clear token on error
-        if (inputRef.current) {
-          inputRef.current.focus();
-        }
+        // Don't focus input to prevent keyboard popup
         return;
       }
 
@@ -71,10 +132,24 @@ export default function TokenInput() {
           description: 'Please complete payment before printing',
         });
         setToken(''); // Clear token on error
-        if (inputRef.current) {
-          inputRef.current.focus();
-        }
+        // Don't focus input to prevent keyboard popup
         return;
+      }
+
+      // Preload all documents in background (non-blocking)
+      const urls: string[] = [];
+      if (job.documents && job.documents.length > 0) {
+        urls.push(...job.documents.map(doc => doc.url));
+      } else if (job.documentUrl) {
+        urls.push(job.documentUrl);
+      }
+      
+      // Preload in background - don't wait for it
+      if (urls.length > 0) {
+        DocumentLoader.preloadMultiple(urls).catch((error) => {
+          // Silent fail - preload is optional
+          console.warn('Failed to preload documents:', error);
+        });
       }
 
       playSound('success');
@@ -92,16 +167,16 @@ export default function TokenInput() {
         description: 'Unable to process your request. Please try again.',
       });
       setToken(''); // Clear token on error
-      if (inputRef.current) {
-        inputRef.current.focus();
-      }
+      // Don't focus input to prevent keyboard popup
     } finally {
       setIsLoading(false);
     }
   };
 
+  // Handle Enter key from physical keyboard (if connected) - attach to container
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && token.length === 6 && !isLoading) {
+      e.preventDefault();
       handleSubmit();
     }
   };
@@ -109,9 +184,7 @@ export default function TokenInput() {
   const handleClear = () => {
     setToken('');
     setError(null);
-    if (inputRef.current) {
-      inputRef.current.focus();
-    }
+    // Don't focus input to prevent keyboard popup
   };
 
   return (
@@ -119,6 +192,7 @@ export default function TokenInput() {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       className="token-input-container bg-white/10 backdrop-blur-xl border-2 border-white/20 rounded-3xl p-6 md:p-10 kiosk-card shadow-2xl"
+      onKeyPress={handleKeyPress}
     >
       <div className="text-center mb-6 md:mb-8">
         <motion.div
@@ -150,21 +224,58 @@ export default function TokenInput() {
       </div>
 
       <div className="space-y-6">
-        {/* Token Input */}
+        {/* Token Input - Display only, no keyboard */}
         <div className="relative">
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="numeric"
-            value={token}
-            onChange={(e) => handleTokenChange(e.target.value)}
-            onKeyPress={handleKeyPress}
-            placeholder="000000"
-            maxLength={6}
-            className="token-input-field w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 md:py-8 bg-white/20 backdrop-blur-sm border-4 border-white/30 rounded-2xl md:rounded-3xl focus:border-white focus:outline-none transition-all text-white placeholder-white/50 focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-transparent"
-            disabled={isLoading}
-            autoFocus
-          />
+          {/* Visual display element - NOT an input, so keyboard cannot appear */}
+          <div
+            ref={displayRef}
+            className="token-input-field w-full text-center text-4xl md:text-5xl font-bold tracking-[0.5em] px-4 py-6 md:py-8 bg-white/20 backdrop-blur-sm border-4 border-white/30 rounded-2xl md:rounded-3xl transition-all text-white cursor-default select-none min-h-[80px] flex items-center justify-center"
+            aria-label={`Token: ${token || '000000'}`}
+            tabIndex={-1}
+            onFocus={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              // stopImmediatePropagation is not available on FocusEvent
+              if (displayRef.current) {
+                displayRef.current.blur();
+              }
+            }}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              // stopImmediatePropagation is not available on TouchEvent
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              // stopImmediatePropagation is not available on TouchEvent
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              // stopImmediatePropagation is not available on React synthetic events
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              // stopImmediatePropagation is not available on React synthetic events
+            }}
+            style={{ 
+              WebkitUserSelect: 'none',
+              userSelect: 'none',
+              WebkitTouchCallout: 'none',
+              touchAction: 'none',
+              outline: 'none',
+              WebkitTapHighlightColor: 'transparent',
+              pointerEvents: 'none' as any
+            }}
+          >
+            {token ? (
+              <span className="text-white pointer-events-none">{token}</span>
+            ) : (
+              <span className="text-white/50 pointer-events-none">000000</span>
+            )}
+          </div>
           {token.length > 0 && (
             <motion.button
               initial={{ opacity: 0, scale: 0.8 }}

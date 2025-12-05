@@ -6,7 +6,12 @@ import { NextRequest, NextResponse } from 'next/server';
  * 
  * This endpoint can be used to send print jobs to a print server
  * that handles direct printer communication without browser dialogs
+ * 
+ * Note: This route is excluded from static export (Capacitor builds).
+ * In Capacitor, the frontend calls FastAPI directly.
  */
+export const dynamic = 'force-dynamic';
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();

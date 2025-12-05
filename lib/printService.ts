@@ -2026,7 +2026,7 @@ export class PrintService {
   static async printWithFastAPI(
     job: PrintJob,
     documentUrl: string
-  ): Promise<{ success: boolean; method: string; error?: string }> {
+  ): Promise<{ success: boolean; method: string; error?: string; cupsJobId?: number; printer?: string }> {
     console.log('🎯 [PrintService] printWithFastAPI ENTRY POINT', {
       jobId: job.id,
       documentUrl: documentUrl?.substring(0, 100) || 'NO URL',
@@ -2084,7 +2084,8 @@ export class PrintService {
           body: JSON.stringify({
             documentUrl,
             fileName,
-              printSettings: job.printSettings, // Include print settings
+            printSettings: job.printSettings, // Include print settings
+            clientJobId: job.id, // Link kiosk job to CUPS job on FastAPI side
           }),
             signal: controller.signal,
         });
@@ -2115,19 +2116,31 @@ export class PrintService {
           ok: printResponse.ok,
         });
 
-        if (!printResponse.ok) {
-          let errorText = printResponse.statusText;
-          try {
-            const errorData = await printResponse.json();
-            errorText = errorData.error || errorData.message || errorData.detail || printResponse.statusText;
-          } catch (parseError) {
-            try {
-            errorText = await printResponse.text() || printResponse.statusText;
-            } catch (textError) {
-              errorText = `HTTP ${printResponse.status}: ${printResponse.statusText}`;
-            }
+        // Parse response (whether success or error) for richer info
+        let result: any = null;
+        let parseErrorText: string | undefined;
+
+        try {
+          const contentType = printResponse.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            result = await printResponse.json();
+          } else {
+            const textResponse = await printResponse.text();
+            result = textResponse ? { message: textResponse } : null;
           }
-          
+        } catch (parseErr: any) {
+          parseErrorText = parseErr?.message || 'Failed to parse print server response';
+        }
+
+        if (!printResponse.ok) {
+          const errorText =
+            result?.error ||
+            result?.detail ||
+            result?.message ||
+            parseErrorText ||
+            printResponse.statusText ||
+            `HTTP ${printResponse.status}`;
+
           const errorDetails = {
             status: printResponse.status,
             statusText: printResponse.statusText,
@@ -2136,35 +2149,12 @@ export class PrintService {
             proxyUrl,
           };
           console.error('[PrintService] printWithFastAPI:server-error', errorDetails);
-          resolve({ 
-            success: false, 
+          resolve({
+            success: false,
             method: 'fastapi-print-failed',
             error: `Print server error (${printResponse.status}): ${errorText}`,
           });
           return;
-        }
-
-        // Parse response
-        let result;
-        try {
-          result = await printResponse.json();
-        } catch (parseError: any) {
-          // If response is not JSON, that's okay - just log it
-          try {
-          const textResponse = await printResponse.text();
-          console.log('[PrintService] printWithFastAPI:non-json-response', {
-            response: textResponse,
-            jobId: job.id,
-          });
-          result = { success: true, message: textResponse || 'Print job sent successfully' };
-          } catch (textError: any) {
-            // If we can't read the response at all, assume success
-            console.warn('[PrintService] printWithFastAPI:unable-to-read-response', {
-              jobId: job.id,
-              error: textError?.message || 'Unknown error',
-            });
-            result = { success: true, message: 'Print job sent (response unreadable)' };
-          }
         }
 
         console.log('[PrintService] printWithFastAPI:success', {
@@ -2172,9 +2162,19 @@ export class PrintService {
           result,
         });
 
-        resolve({ 
-          success: true, 
+        // Expect FastAPI JSON: { status, job_id, printer, client_job_id, ... }
+        const cupsJobId =
+          typeof result?.job_id === 'number'
+            ? result.job_id
+            : typeof result?.job_id === 'string'
+            ? Number.parseInt(result.job_id, 10)
+            : undefined;
+
+        resolve({
+          success: true,
           method: 'fastapi-print-server',
+          cupsJobId: Number.isNaN(cupsJobId as any) ? undefined : cupsJobId,
+          printer: result?.printer,
         });
 
       } catch (error: any) {
@@ -2201,6 +2201,58 @@ export class PrintService {
         });
       }
     });
+  }
+
+  /**
+   * Poll FastAPI print server for a CUPS job status.
+   * Returns the final state as reported by the backend.
+   */
+  static async waitForFastAPIJob(
+    cupsJobId: number,
+    opts: { maxSeconds?: number; intervalMs?: number } = {}
+  ): Promise<{ finalState: string }> {
+    const maxSeconds = opts.maxSeconds ?? 60;
+    const intervalMs = opts.intervalMs ?? 2000;
+
+    const deadline = Date.now() + maxSeconds * 1000;
+    let lastState = 'pending';
+
+    while (Date.now() < deadline) {
+      try {
+        const resp = await fetch(`/api/print/job-status/${cupsJobId}`, {
+          method: 'GET',
+          headers: {
+            accept: 'application/json',
+          },
+        });
+
+        const data = (await resp.json().catch(() => ({}))) as any;
+
+        if (typeof data?.state === 'string') {
+          lastState = data.state;
+        }
+
+        // Terminal states from FastAPI/CUPS mapping
+        if (
+          lastState === 'completed' ||
+          lastState === 'failed' ||
+          lastState === 'aborted' ||
+          lastState === 'canceled' ||
+          lastState === 'stopped'
+        ) {
+          return { finalState: lastState };
+        }
+      } catch (err) {
+        console.error('[PrintService] waitForFastAPIJob:poll-error', {
+          error: (err as any)?.message || String(err),
+          cupsJobId,
+        });
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+
+    return { finalState: lastState };
   }
 
   /**

@@ -262,3 +262,70 @@ select:-webkit-autofill {
   }
 }
 
+/* Responsive Testing Utilities */
+@media screen and (max-width: 640px) {
+  /* Mobile-specific adjustments */
+  .kiosk-main {
+    padding: 1rem !important;
+  }
+  
+  .token-input-container {
+    padding: 1rem !important;
+  }
+}
+
+@media screen and (min-width: 641px) and (max-width: 768px) {
+  /* Small tablet adjustments */
+  .kiosk-main {
+    padding: 1.5rem !important;
+  }
+}
+
+@media screen and (min-width: 769px) and (max-width: 1024px) {
+  /* Tablet adjustments */
+  .kiosk-main {
+    padding: 2rem !important;
+  }
+}
+
+@media screen and (min-width: 1025px) {
+  /* Desktop adjustments */
+  .kiosk-main {
+    padding: 2.5rem !important;
+  }
+}
+
+/* Landscape orientation adjustments */
+@media screen and (orientation: landscape) and (max-height: 600px) {
+  .kiosk-main {
+    padding: 1rem !important;
+  }
+  
+  .token-input-container {
+    max-height: calc(100vh - 2rem) !important;
+  }
+}
+
+/* High DPI displays */
+@media screen and (-webkit-min-device-pixel-ratio: 2),
+       screen and (min-resolution: 192dpi) {
+  /* Ensure crisp rendering on retina displays */
+  .kiosk-card,
+  .token-input-field {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Print media queries (for testing) */
+@media print {
+  .kiosk-main {
+    background: white !important;
+  }
+  
+  /* Hide non-essential elements when printing */
+  .responsive-tester {
+    display: none !important;
+  }
+}
+
