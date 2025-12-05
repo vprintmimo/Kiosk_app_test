@@ -2026,7 +2026,7 @@ export class PrintService {
   static async printWithFastAPI(
     job: PrintJob,
     documentUrl: string
-  ): Promise<{ success: boolean; method: string; error?: string; cupsJobId?: number; printer?: string }> {
+  ): Promise<{ success: boolean; method: string; error?: string; cupsJobId?: number; printer?: string; jobIdFromServer?: number; rawResult?: any }> {
     console.log('🎯 [PrintService] printWithFastAPI ENTRY POINT', {
       jobId: job.id,
       documentUrl: documentUrl?.substring(0, 100) || 'NO URL',
@@ -2157,8 +2157,27 @@ export class PrintService {
           return;
         }
 
+        // Parse response if not already parsed
+        if (!result) {
+          try {
+            const contentType = printResponse.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              result = await printResponse.json();
+            } else {
+              const textResponse = await printResponse.text();
+              result = textResponse ? { message: textResponse } : null;
+            }
+          } catch (parseErr: any) {
+            parseErrorText = parseErr?.message || 'Failed to parse print server response';
+            result = { success: true, message: 'Print job sent (response unreadable)' };
+          }
+        }
+
+        const jobIdFromServer = typeof result?.job_id === 'number' ? result.job_id : undefined;
+
         console.log('[PrintService] printWithFastAPI:success', {
           jobId: job.id,
+          printServerJobId: jobIdFromServer,
           result,
         });
 
@@ -2175,6 +2194,8 @@ export class PrintService {
           method: 'fastapi-print-server',
           cupsJobId: Number.isNaN(cupsJobId as any) ? undefined : cupsJobId,
           printer: result?.printer,
+          jobIdFromServer,
+          rawResult: result,
         });
 
       } catch (error: any) {

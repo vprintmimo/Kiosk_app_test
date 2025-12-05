@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import ToasterProvider from '@/components/ToasterProvider';
 import ResponsiveTester from '@/components/ResponsiveTester';
+import { Analytics } from '@vercel/analytics/next';
 
 export const metadata: Metadata = {
   title: 'VPrint Kiosk',
@@ -29,6 +30,7 @@ export default function RootLayout({
         {children}
         <ToasterProvider />
         <ResponsiveTester />
+        <Analytics />
       </body>
     </html>
   );

@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
 
       // Also add as alternate name for compatibility if backend uses a different key
       formData.append('printSettings', JSON.stringify(printSettings));
-
+      
       // Also add individual fields for servers that expect them separately
       formData.append('copies', String(printSettings.copies || 1));
       formData.append('orientation', printSettings.orientation || 'portrait');

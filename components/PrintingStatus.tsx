@@ -365,70 +365,35 @@ export default function PrintingStatus({ job }: Props) {
     }
   }, [isDragging, rating, job.id]);
 
-  // Monitor job status from Firestore (Pi print server will update status)
   useEffect(() => {
-    // Start monitoring job status changes from Firestore
-    const unsubscribe = PrintService.monitorJobStatus(job.id, (updatedJob, newStatus) => {
-      if (!updatedJob) {
-        logger.warn('PrintingStatus', 'Job not found in Firestore', { jobId: job.id });
-        return;
-      }
-
-      // Update local status based on Firestore status
-      logger.info('PrintingStatus', 'Status update from Firestore', { 
-        jobId: job.id, 
-        status: newStatus 
-      });
-
-      // Map Firestore status to component status
-      // IMPORTANT: Don't auto-trigger printing - user must click Print button
-      if (newStatus === 'pending' || newStatus === 'ready') {
+    const processPrint = async () => {
+      try {
+        // Update job to processing
+        await PrintService.updateJobStatus(job.id, 'processing', KIOSK_ID);
+        setPrinterStatus('printing');
+        
+        // Simulate processing delay
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        setProgress(30);
+        
+        // Move to preview state - document will load in iframe
         setStatus('preview');
-        setProgress(20);
-        setPrinterStatus('ready');
-        // Don't show toast - user will click Print button
-      } else if (newStatus === 'processing') {
-        setStatus('preview'); // Show preview instead of processing
-        setProgress(20);
-        setPrinterStatus('ready');
-      } else if (newStatus === 'printing') {
-        // Only update to printing if user already clicked print button (status is already 'printing')
-        // Otherwise, keep showing preview so user can click the button
-        if (status === 'printing') {
-          setProgress(70);
-          setPrinterStatus('printing');
-          toast.info('Sending print job to server...', { duration: 2000 });
-        } else {
-          // Firestore says printing but user hasn't clicked - show preview
-          setStatus('preview');
-          setProgress(20);
-          setPrinterStatus('ready');
-        }
-      } else if (newStatus === 'completed') {
-        // Only show completed if we were actually printing
-        if (status === 'printing' || status === 'preview') {
-          setStatus('completed');
-          setProgress(100);
-          setPrinterStatus('ready');
-          playSound('success');
-          toast.success('Print completed successfully!', { duration: 3000 });
-        }
+        setProgress(60);
         
-        // Mark all documents as printed
-        setPrintedDocuments(new Set(availableDocuments.map((_, idx) => idx)));
-        
-        // Return to main screen after delay
-        setTimeout(() => {
-          setCurrentJob(null);
-          setPrinterStatus('ready');
-        }, 5000);
-      } else if (newStatus === 'failed') {
+      } catch (error) {
+        console.error('Print error:', error);
         setStatus('failed');
-        setProgress(0);
-        setPrinterStatus('error');
+        await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
+        
+        // Serialize error for logging
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        await KioskService.logActivity(KIOSK_ID, 'print_failed', { 
+          jobId: job.id, 
+          errorMessage: errorMsg 
+        });
+        
         playSound('error');
-        const errorMsg = updatedJob.error || 'Print job failed';
-        toast.error(`Print failed: ${errorMsg}`, { duration: 5000 });
+        toast.error('Print job failed');
         
         // Reset after delay
         setTimeout(() => {
@@ -436,94 +401,81 @@ export default function PrintingStatus({ job }: Props) {
           setPrinterStatus('ready');
         }, 5000);
       }
-
-      // Update job in store with latest data
-      setCurrentJob(updatedJob);
-    });
-
-    // Initial status check - Always start in preview mode for user to review and click print
-    const currentStatus = job.status || 'pending';
-    if (currentStatus === 'pending' || currentStatus === 'ready') {
-      setStatus('preview');
-      setProgress(20);
-      // Don't show toast - user will click Print button when ready
-    } else if (currentStatus === 'processing') {
-      setStatus('preview'); // Show preview instead of processing
-      setProgress(20);
-    } else if (currentStatus === 'printing') {
-      // If job is already printing, still show preview so user can see what's happening
-      // But don't auto-trigger - only show status
-      setStatus('preview');
-      setProgress(20);
-    } else if (currentStatus === 'completed') {
-      setStatus('completed');
-      setProgress(100);
-    } else if (currentStatus === 'failed') {
-      setStatus('preview'); // Show preview so user can retry
-      setProgress(20);
-    }
-
-    // Cleanup listener on unmount
-    return () => {
-      unsubscribe();
     };
-  }, [job.id, setCurrentJob, setPrinterStatus, availableDocuments.length]);
+
+    processPrint();
+  }, [job, setCurrentJob, setPrinterStatus]);
 
   const handlePrint = async () => {
-    console.log('🖨️ [PrintingStatus] handlePrint called!', {
-      status,
-      jobId: job.id,
-      documentUrl: currentDocument.url,
-      documentLoaded,
-      isCurrentDocumentPrinted,
-    });
-    
     try {
-      // Reset status from failed if retrying
-      if (status === 'failed') {
-        console.log('🔄 [PrintingStatus] Resetting from failed status');
-        setStatus('preview');
-        setProgress(20);
-      }
-      
-      // Update status to printing
-      console.log('📤 [PrintingStatus] Setting status to printing');
       setStatus('printing');
       setProgress(30);
-      
-      // Update job status in Firestore
-      console.log('💾 [PrintingStatus] Updating job status in Firestore');
+      setTimeRemaining(45); // Reset countdown
       await PrintService.updateJobStatus(job.id, 'printing', KIOSK_ID);
       
-      // Get current document URL
-      const documentUrl = currentDocument.url;
-      console.log('📄 [PrintingStatus] Document URL:', documentUrl);
+      // Simulate progress
+      let progressInterval: NodeJS.Timeout | null = null;
+      progressInterval = setInterval(() => {
+        setProgress((prev) => {
+          if (prev >= 95) {
+            if (progressInterval) clearInterval(progressInterval);
+            return 95;
+          }
+          return prev + 2;
+        });
+      }, 500);
       
-      if (!documentUrl) {
-        console.error('❌ [PrintingStatus] No document URL found!');
-        toast.error('No document URL found');
-        setStatus('failed');
-        return;
-      }
-
-      // Use FastAPI print server
-      // logger.info('PrintingStatus', 'handlePrint:using-fastapi', {
-      //   jobId: job.id,
-      //   documentUrl: documentUrl.substring(0, 100) + '...',
-      // });
-      console.log('[PrintingStatus] handlePrint:using-fastapi', {
-        jobId: job.id,
-        documentUrl: documentUrl.substring(0, 100) + '...',
+      // Use fetched print settings from job (users cannot change in kiosk mode)
+      // IMPORTANT: Always use job.printSettings, not local state
+      const jobPrintSettings = job.printSettings;
+      
+      // Log settings being used for debugging
+      console.log('Printing with settings:', {
+        copies: jobPrintSettings.copies,
+        orientation: jobPrintSettings.orientation,
+        color: jobPrintSettings.color,
+        duplex: jobPrintSettings.duplex,
+        paperSize: jobPrintSettings.paperSize,
       });
 
-      toast.info('Sending print job to server...', {
+      // Direct print with settings applied (no dialog, automatic)
+      toast.info(`Printing with ${jobPrintSettings.orientation} orientation, ${jobPrintSettings.copies} copy(ies)...`, {
         duration: 2000,
       });
 
-      console.log('🚀 [PrintingStatus] Calling printWithFastAPI...');
-      const printResult = await PrintService.printWithFastAPI(job, documentUrl);
-      console.log('📥 [PrintingStatus] printWithFastAPI result:', printResult);
+      // Create a job object with current document for printing
+      const printJob: PrintJob = {
+        ...job,
+        documentUrl: currentDocument.url,
+        documentName: currentDocument.name,
+        printSettings: {
+          ...jobPrintSettings, // Use original settings from payment
+          // Ensure all settings are explicitly set
+          copies: jobPrintSettings.copies || 1,
+          orientation: jobPrintSettings.orientation || 'portrait',
+          color: jobPrintSettings.color ?? false,
+          duplex: jobPrintSettings.duplex ?? false,
+          paperSize: jobPrintSettings.paperSize || 'A4',
+        },
+      };
+      
+      // Use native Capacitor plugin on Android, silentDirectPrint for web/desktop
+      const isNativeAndroid = PrintService.isNativeAndroid();
+      let printResult:
+        | { success: boolean; method: string; error?: string }
+        | { success: boolean; method: string };
 
+      if (isNativeAndroid) {
+        // Android app → go through Capacitor plugin only
+        printResult = await PrintService.printWithCapacitor(printJob);
+      } else {
+        // Web/desktop → use silent direct print flow
+        printResult = await PrintService.silentDirectPrint(
+          printJob,
+          currentDocument.url
+        );
+      }
+      
       if (printResult.success) {
         // If we have a CUPS job id from FastAPI, poll its status to reflect real printer state
         if (printResult.cupsJobId != null && !Number.isNaN(printResult.cupsJobId)) {
@@ -613,57 +565,144 @@ export default function PrintingStatus({ job }: Props) {
           playSound('success');
         }
       } else {
-        // logger.error('PrintingStatus', 'handlePrint:failed', {
-        //   error: printResult.error || 'Unknown error',
-        //   jobId: job.id,
-        //   method: printResult.method || 'unknown',
-        // });
-        const errorDetails = {
-          error: printResult.error || 'Unknown error',
+            toast.success('All documents printed!', {
+              duration: 4000,
+            });
+            
+            // All documents printed - mark job as completed and return to main screen
+            setTimeout(async () => {
+              await PrintService.updateJobStatus(job.id, 'completed', KIOSK_ID);
+              await KioskService.logActivity(KIOSK_ID, 'print_completed', { 
           jobId: job.id,
-          method: printResult.method || 'unknown',
-          documentUrl: currentDocument.url?.substring(0, 100) || 'NO URL',
-          documentName: currentDocument.name,
-        };
-        console.error('[PrintingStatus] handlePrint:failed', errorDetails);
+                totalDocuments: availableDocuments.length,
+              });
+              
+              setTimeout(() => {
+                setCurrentJob(null);
+                setPrinterStatus('ready');
+              }, 5000);
+            }, 10000); // 10 seconds delay before marking as completed
+          }
+        }, 5000); // Wait 5 seconds for print to complete
+      } else {
+        // Print failed
+        if (progressInterval) clearInterval(progressInterval);
 
+        if (isNativeAndroid) {
+          // ANDROID: do NOT attempt browser fallbacks; show clear plugin error
+          let message = printResult.method || 'Unknown error';
+          if ('error' in printResult && printResult.error) {
+            message = printResult.error;
+          }
         setStatus('failed');
-        setProgress(0);
-        toast.error(`Print failed: ${printResult.error || 'Unknown error'}`, {
+          setPrinterStatus('error');
+
+          toast.error(`Printing failed: ${message}`, {
           duration: 5000,
         });
 
-        // Don't update job status to failed immediately - allow retry
-        // Only update if user doesn't retry after some time
+          const errorType = PrinterStatusService.detectPrinterError(null, printResult);
+          if (errorType) {
+            await PrinterStatusService.logPrinterError(
+              KIOSK_ID,
+              errorType,
+              `Android print failed: ${message}`,
+              {
+                printJobId: job.id,
+                userId: job.userId,
+                error: printResult,
+              }
+            );
+          }
 
-        // Log activity
-        await KioskService.logActivity(KIOSK_ID, 'print_job_failed', {
+          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
           jobId: job.id,
-          documentIndex: selectedDocumentIndex,
-          documentName: currentDocument.name,
-          error: printResult.error,
-          printMethod: 'fastapi-print-server',
-        });
-      }
-    } catch (error: any) {
-      // logger.error('PrintingStatus', 'handlePrint:error', {
-      //   error: error?.message || String(error),
-      //   stack: error?.stack,
-      //   jobId: job.id,
-      // });
-      console.error('[PrintingStatus] handlePrint:error', {
-        error: error?.message || String(error),
-        stack: error?.stack,
+            errorMessage: message,
+          });
+        } else {
+          // WEB / DESKTOP: fall back to iframe + direct window printing
+          setStatus('preview'); // Return to preview state
+          setProgress(60);
+          
+          logger.warn('PrintService', 'Silent direct print failed, trying iframe fallback', {
+            method: printResult.method,
+            jobId: job.id,
+          });
+          
+          const fallbackResult = await PrintService.silentPrintIframe(
+            iframeRef.current,
+            printJob,
+            currentDocument.url
+          );
+          
+          if (!fallbackResult.success) {
+            // Last resort: try direct print with settings
+            const lastResort = await PrintService.directPrintWithSettings(printJob, currentDocument.url);
+            
+            if (!lastResort.success) {
+              toast.error('Unable to print automatically. Please contact support.', {
+                duration: 5000,
+              });
+            }
+          }
+          
+          // Detect printer error type
+          const errorType = PrinterStatusService.detectPrinterError(
+            null,
+            printResult,
+          );
+
+          // Log printer error
+          if (errorType) {
+            await PrinterStatusService.logPrinterError(
+              KIOSK_ID,
+              errorType,
+              `Print failed: ${printResult.method || 'unknown method'}`,
+              {
+                printJobId: job.id,
+                userId: job.userId,
+                error: printResult,
+              }
+            );
+          }
+
+          await KioskService.logActivity(KIOSK_ID, 'print_failed', {
         jobId: job.id,
+            errorMessage: `Print method failed: ${printResult.method}`,
+            errorType,
       });
+        }
+      }
+    } catch (error) {
+        console.error('Print error:', error);
       setStatus('failed');
-      setProgress(0);
-      toast.error(`Print error: ${error?.message || 'Unknown error'}`, {
-        duration: 5000,
-      });
-      
-      // Don't update job status to failed immediately - allow retry
-      // Only update if user doesn't retry after some time
+        await PrintService.updateJobStatus(job.id, 'failed', KIOSK_ID);
+
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        
+        // Detect and log printer error
+        const errorType = PrinterStatusService.detectPrinterError(error);
+        if (errorType) {
+          await PrinterStatusService.logPrinterError(
+            KIOSK_ID,
+            errorType,
+            errorMsg,
+            {
+              printJobId: job.id,
+              userId: job.userId,
+              error,
+            }
+          );
+        }
+
+        await KioskService.logActivity(KIOSK_ID, 'print_failed', {
+          jobId: job.id,
+          errorMessage: errorMsg,
+          errorType,
+        });
+
+        playSound('error');
+        toast.error('Print failed. Please try again.');
     }
   };
 
@@ -672,9 +711,13 @@ export default function PrintingStatus({ job }: Props) {
     setProgress(100);
     setIsLoadingDocument(false);
     
-    // Set status to preview when document loads
-    if (status === 'processing') {
-      setStatus('preview');
+    // On web kiosk, keep smooth auto-print; on native Android we require explicit "Print Now" tap
+    const isNativeAndroid = AccessibilitySetup.isNativeAndroid();
+    if (!isNativeAndroid && status === 'preview' && !isCurrentDocumentPrinted) {
+      // Small delay to ensure document is fully rendered, then auto-print
+      setTimeout(() => {
+        handlePrint();
+      }, 1500); // Slightly longer delay for better reliability
     }
   };
 
@@ -710,15 +753,15 @@ export default function PrintingStatus({ job }: Props) {
   const getStatusText = () => {
     switch (status) {
       case 'processing':
-        return 'Preparing your document...';
+        return 'Loading your document...';
       case 'preview':
-        return 'Review your document and click Print when ready.';
+        return 'Review your document below';
       case 'printing':
-        return 'Sending print job to server...';
+        return 'Printing in progress...';
       case 'completed':
-        return 'Print job sent successfully!';
+        return 'Print completed successfully!';
       case 'failed':
-        return 'Print failed. Please contact support.';
+        return 'Print failed. Please try again.';
     }
   };
 
@@ -726,23 +769,17 @@ export default function PrintingStatus({ job }: Props) {
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="w-full h-full bg-gradient-to-br from-[#1e3a8a] via-[#2563eb] to-[#1e40af] p-4 md:p-6 lg:p-8"
+      className="w-full h-full bg-white p-4 md:p-6 lg:p-8"
     >
-      {/* Animated background elements */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-10 right-10 w-64 h-64 bg-white/5 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-10 left-10 w-80 h-80 bg-white/5 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-      </div>
-
       {/* Header - Preview + Printer Status */}
-      <div className="relative mb-6 flex items-center justify-between gap-4">
-        <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-white uppercase tracking-wide drop-shadow-lg">
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-[#1e3a8a] uppercase tracking-wide">
           Preview
         </h1>
-        <div className="flex items-center gap-3 bg-white/10 backdrop-blur-lg px-4 py-2 rounded-full border border-white/20 shadow-xl">
-          <div className={`w-3 h-3 rounded-full ${getStatusColor(printerStatus)} shadow-lg`} />
-          <span className="text-xs text-white/90 font-medium">Printer</span>
-          <span className="text-sm font-bold capitalize text-white">
+        <div className="flex items-center gap-3 bg-gray-50 px-4 py-2 rounded-full border border-gray-200">
+          <div className={`w-3 h-3 rounded-full ${getStatusColor(printerStatus)}`} />
+          <span className="text-xs text-gray-600 font-medium">Printer</span>
+          <span className="text-sm font-bold capitalize text-gray-800">
             {printerStatus}
           </span>
         </div>
@@ -752,12 +789,12 @@ export default function PrintingStatus({ job }: Props) {
       <div className="flex flex-col lg:flex-row gap-4 md:gap-6 h-[calc(100vh-120px)]">
         {/* Left Panel - Print Settings (1/3 width) */}
         <div className="w-full lg:w-1/3 flex flex-col">
-          <div className="relative bg-white/10 backdrop-blur-xl border-2 border-white/20 rounded-3xl p-4 md:p-6 flex-1 flex flex-col overflow-y-auto shadow-2xl">
+          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex-1 flex flex-col overflow-y-auto">
             {/* Greeting */}
             <div className="mb-6">
               <div className="flex items-center justify-between">
-                <p className="text-lg md:text-xl font-semibold text-white drop-shadow-lg">
-                  Hello, {job.userName || (job.userId ? job.userId.split('@')[0] : 'User')}
+                <p className="text-lg md:text-xl font-semibold text-gray-800">
+                  Hello, {job.userId ? job.userId.split('@')[0] || 'User' : 'User'}
                 </p>
                 {isSavingSettings && (
                   <motion.div
@@ -785,7 +822,7 @@ export default function PrintingStatus({ job }: Props) {
                     setDocumentLoaded(false); // Reset loaded state when changing document
                     setPreviewPage(1); // Reset to first page
                   }}
-                  className="w-full bg-white/20 backdrop-blur-sm border-2 border-white/30 rounded-lg px-4 py-3 text-sm md:text-base text-white placeholder-white/50 focus:outline-none focus:border-white focus:ring-2 focus:ring-white/50"
+                  className="w-full bg-gray-50 border-2 border-gray-200 rounded-lg px-4 py-3 text-sm md:text-base text-gray-800 focus:outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/20"
                 >
                   {availableDocuments.map((doc, index) => {
                     const isPrinted = doc.printed || printedDocuments.has(index);
@@ -805,10 +842,10 @@ export default function PrintingStatus({ job }: Props) {
               <div className={`border-2 rounded-lg px-4 py-3 ${
                 isCurrentDocumentPrinted 
                   ? 'bg-green-50 border-green-200' 
-                  : 'bg-white/20 backdrop-blur-sm border-white/30'
+                  : 'bg-gray-50 border-gray-200'
               }`}>
                 <div className="flex items-center justify-between">
-                  <p className="text-sm md:text-base text-white truncate flex-1">
+                  <p className="text-sm md:text-base text-gray-800 truncate flex-1">
                     {currentDocument.name}
                   </p>
                   {isCurrentDocumentPrinted && (
@@ -846,67 +883,24 @@ export default function PrintingStatus({ job }: Props) {
               ✓ Already Printed
             </div>
           ) : documentLoaded ? (
-            <>
-              {status === 'preview' ? (
-                <Button
-                  onClick={(e) => {
-                    console.log('🔘 [PrintingStatus] Print button clicked!', {
-                      status,
-                      documentLoaded,
-                      isCurrentDocumentPrinted,
-                      currentDocument: currentDocument.url,
-                    });
-                    e.preventDefault();
-                    handlePrint();
-                  }}
-                  disabled={!documentLoaded || isCurrentDocumentPrinted}
-                  className="w-full mt-4 py-6 md:py-8 text-xl md:text-2xl font-black text-white rounded-2xl bg-[#1e3a8a] border-2 border-[#1e3a8a] hover:bg-[#1e40af] hover:border-[#1e40af] transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Printer className="w-6 h-6 md:w-8 md:h-8 mr-2 inline" />
-                  Print Document
-                </Button>
-              ) : status === 'processing' ? (
-                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-[#1e3a8a] rounded-2xl bg-blue-50 border-2 border-blue-200 text-center">
-                  <div className="mb-2">📥 Loading document...</div>
-                  <div className="text-sm text-gray-600">Please wait</div>
-                </div>
-              ) : (status as any) === 'printing' ? (
-                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-[#1e3a8a] rounded-2xl bg-blue-50 border-2 border-blue-200 text-center">
-                  <div className="mb-2">🖨️ Sending to print server...</div>
-                  <div className="text-sm text-gray-600">Please wait while your document is sent</div>
-                </div>
-              ) : status === 'completed' ? (
-                <div className="w-full mt-4 py-4 md:py-5 text-lg md:text-xl font-semibold text-green-600 rounded-2xl bg-green-50 border-2 border-green-200 text-center">
-                  <div className="mb-2">✓ Print job sent!</div>
-                  <div className="text-sm text-gray-600">Your document has been sent to the printer</div>
-                </div>
-              ) : status === 'failed' ? (
-                <div className="w-full mt-4 space-y-3">
-                  <div className="py-4 md:py-5 text-lg md:text-xl font-semibold text-red-600 rounded-2xl bg-red-50 border-2 border-red-200 text-center">
-                    <div className="mb-2">✗ Print failed</div>
-                    <div className="text-sm text-gray-600">Please try again</div>
-                  </div>
-                  <Button
-                    onClick={(e) => {
-                      console.log('🔘 [PrintingStatus] Retry button clicked!', {
-                        status,
-                        documentLoaded,
-                        currentDocument: currentDocument.url,
-                      });
-                      e.preventDefault();
-                      handlePrint();
-                    }}
-                    disabled={!documentLoaded}
-                    className="w-full py-6 md:py-8 text-xl md:text-2xl font-black text-white rounded-2xl bg-[#1e3a8a] border-2 border-[#1e3a8a] hover:bg-[#1e40af] hover:border-[#1e40af] transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <Printer className="w-6 h-6 md:w-8 md:h-8 mr-2 inline" />
-                    Retry Print
-                  </Button>
-                </div>
-              ) : null}
-            </>
+            <motion.button
+              onClick={handlePrint}
+              disabled={status !== 'preview'}
+              whileHover={{ scale: status === 'preview' ? 1.02 : 1 }}
+              whileTap={{ scale: status === 'preview' ? 0.98 : 1 }}
+              className={`
+                w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl
+                border-2 transition-all shadow-lg
+                ${status === 'preview'
+                  ? 'bg-[#1e3a8a] hover:bg-[#2563eb] border-[#1e3a8a] cursor-pointer'
+                  : 'bg-gray-400 border-gray-400 cursor-not-allowed'
+                }
+              `}
+            >
+              Print Now
+            </motion.button>
           ) : (
-            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-white rounded-2xl bg-white/10 backdrop-blur-sm border-2 border-white/20 text-center shadow-xl">
+            <div className="w-full mt-4 py-4 md:py-5 text-xl md:text-2xl font-black text-gray-600 rounded-2xl bg-gray-100 border-2 border-gray-300 text-center">
               Loading Document...
             </div>
           )}
@@ -944,7 +938,7 @@ export default function PrintingStatus({ job }: Props) {
                     </button>
                     <button
                       onClick={() => setShowAccessibilityPrompt(false)}
-                      className="text-xs text-white/80 px-2 hover:text-white"
+                      className="text-xs text-gray-600 px-2 hover:text-gray-800"
                     >
                       Later
                     </button>
@@ -954,14 +948,25 @@ export default function PrintingStatus({ job }: Props) {
             </div>
           )}
 
-          {/* Info Message - Print Instructions */}
-          {documentLoaded && !isCurrentDocumentPrinted && status === 'preview' && (
+          {/* Info Message - Native Mode or Browser Mode */}
+          {documentLoaded && !isCurrentDocumentPrinted && (
             <>
+              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' ? (
+                <div className="mt-3 p-3 bg-green-50 border-2 border-green-200 rounded-lg">
+                  <div className="flex items-center justify-center gap-2">
+                    <Smartphone className="w-4 h-4 text-green-700" />
+                    <p className="text-xs md:text-sm text-green-800 text-center font-semibold">
+                      🤖 Native Android Mode - {accessibilityEnabled ? 'Auto-print enabled' : 'Print dialog will appear'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <div className="mt-3 p-3 bg-blue-50 border-2 border-blue-200 rounded-lg">
-                <p className="text-xs md:text-sm text-blue-800 text-center font-semibold">
-                  📄 Review your document above, then click the Print button to send it to the printer.
+                  <p className="text-xs md:text-sm text-blue-800 text-center">
+                    ⓘ Print settings are from your payment. Please confirm print when dialog appears.
                 </p>
               </div>
+              )}
             </>
           )}
           
@@ -977,9 +982,9 @@ export default function PrintingStatus({ job }: Props) {
 
         {/* Right Panel - Document Preview (2/3 width) */}
         <div className="w-full lg:w-2/3 flex flex-col">
-          <div className="relative bg-white/10 backdrop-blur-xl border-2 border-white/20 rounded-3xl p-4 md:p-6 flex flex-col h-full shadow-2xl">
+          <div className="bg-white border-2 border-gray-300 rounded-2xl p-4 md:p-6 flex flex-col h-full">
             {/* Document Preview Header */}
-            <h2 className="text-xl md:text-2xl font-bold text-white mb-4 text-center flex-shrink-0 drop-shadow-lg">
+            <h2 className="text-xl md:text-2xl font-bold text-gray-800 mb-4 text-center flex-shrink-0">
               Document preview
             </h2>
 
@@ -1003,7 +1008,7 @@ export default function PrintingStatus({ job }: Props) {
               
               {/* Page Navigation (if multiple pages) */}
               {totalPagesForPreview > 1 && (
-                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/20 backdrop-blur-lg px-4 py-2 rounded-lg border-2 border-white/30 shadow-xl">
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-lg border-2 border-gray-300 shadow-lg">
                   <Button
                     variant="outline"
                     size="sm"
@@ -1107,115 +1112,51 @@ export default function PrintingStatus({ job }: Props) {
         </div>
       </div>
 
-      {/* Printing Status Bar - Modern Design */}
+      {/* Printing Status Bar */}
       {status === 'printing' && (
         <motion.div
           initial={{ opacity: 0, y: 50 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 200 }}
           className="fixed bottom-0 left-0 right-0 z-50"
         >
-          <div className="bg-gradient-to-r from-[#1e3a8a] via-[#2563eb] to-[#1e3a8a] shadow-2xl">
-            <div className="max-w-7xl mx-auto px-4 md:px-6 py-4 md:py-5">
-              {/* Header with Status */}
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
-                    className="w-8 h-8 md:w-10 md:h-10 bg-white/20 backdrop-blur-sm rounded-full flex items-center justify-center border-2 border-white/30"
-                  >
-                    <Printer className="w-4 h-4 md:w-5 md:h-5 text-white" />
-                  </motion.div>
-                  <div>
-                    <h3 className="text-sm md:text-base font-semibold text-white/90 uppercase tracking-wide">
-                      Printing in Progress
+          {/* Status Bar Header */}
+          <div className="bg-[#1e3a8a] py-3 md:py-4">
+            <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-wider text-center">
+              STATUS BAR
                     </h3>
-                    <p className="text-xs md:text-sm text-white/70">
-                      {currentDocument?.name || job.documentName}
-                    </p>
                   </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-lg md:text-2xl font-bold text-white">
-                    {progress}%
-                  </div>
-                  <div className="text-xs md:text-sm text-white/70">
-                    Complete
-                  </div>
+
+          {/* Progress Bar Container */}
+          <div className="bg-white px-4 md:px-6 py-4 md:py-6 border-t-2 border-gray-200">
+            <div className="relative h-16 md:h-20 bg-white border-4 border-[#1e3a8a] rounded-2xl overflow-hidden max-w-6xl mx-auto">
+              {/* Logo/Icon on Left */}
+              <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-2 z-10">
+                <div className="w-14 h-14 md:w-16 md:h-16 bg-white border-2 border-[#1e3a8a] rounded-full flex items-center justify-center shadow-lg">
+                  <Printer className="w-6 h-6 md:w-8 md:h-8 text-[#1e3a8a]" />
                 </div>
               </div>
 
-              {/* Modern Progress Bar */}
-              <div className="relative h-2 md:h-3 bg-white/20 rounded-full overflow-hidden backdrop-blur-sm">
-                {/* Animated Shimmer Effect */}
-                <motion.div
-                  animate={{
-                    x: ['-100%', '200%'],
-                  }}
-                  transition={{
-                    duration: 2,
-                    repeat: Infinity,
-                    ease: 'linear',
-                  }}
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-                />
-                
-                {/* Progress Fill with Gradient */}
+              {/* Progress Fill */}
                 <motion.div
                   initial={{ width: '0%' }}
                   animate={{ width: `${progress}%` }}
-                  transition={{ duration: 0.5, ease: 'easeOut' }}
-                  className="absolute top-0 left-0 h-full bg-gradient-to-r from-white via-white/90 to-white rounded-full shadow-lg"
-                >
-                  {/* Inner Glow */}
-                  <div className="absolute inset-0 bg-white/50 blur-sm" />
-                </motion.div>
+                transition={{ duration: 0.3, ease: 'easeOut' }}
+                className="absolute top-0 left-0 h-full bg-[#1e3a8a] rounded-l-2xl"
+              />
 
-                {/* Progress Markers */}
-                {[0, 25, 50, 75, 100].map((marker) => (
-                  <div
-                    key={marker}
-                    className={`absolute top-1/2 -translate-y-1/2 w-1 h-1 rounded-full ${
-                      progress >= marker ? 'bg-white' : 'bg-white/30'
-                    }`}
-                    style={{ left: `${marker}%` }}
-                  />
-                ))}
-              </div>
-
-              {/* Status Info Row */}
-              <div className="flex items-center justify-between mt-3 pt-3 border-t border-white/20">
-                <div className="flex items-center gap-4 md:gap-6">
-                  {/* Time Remaining */}
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
-                    <span className="text-xs md:text-sm text-white/90 font-medium">
-                      {String(Math.floor(timeRemaining / 60)).padStart(2, '0')}:{String(timeRemaining % 60).padStart(2, '0')} remaining
+              {/* Progress Percentage Text */}
+              <div className="absolute inset-0 flex items-center justify-center z-20">
+                <span className="text-lg md:text-2xl font-black text-[#1e3a8a]">
+                  {progress}%
                     </span>
                   </div>
-                  
-                  {/* Page Info */}
-                  {currentDocument && (
-                    <div className="hidden md:flex items-center gap-2 text-xs text-white/70">
-                      <span>•</span>
-                      <span>{currentDocument.pages || 1} page{currentDocument.pages !== 1 ? 's' : ''}</span>
-                    </div>
-                  )}
                 </div>
 
-                {/* Status Indicator */}
-                <div className="flex items-center gap-2">
-                  <motion.div
-                    animate={{ scale: [1, 1.2, 1] }}
-                    transition={{ duration: 1.5, repeat: Infinity }}
-                    className="w-2 h-2 bg-white rounded-full"
-                  />
-                  <span className="text-xs md:text-sm text-white/90 font-medium uppercase tracking-wide">
-                    Active
-                  </span>
-                </div>
-              </div>
+            {/* Expected Finish Time */}
+            <div className="mt-4 text-left max-w-6xl mx-auto">
+              <p className="text-base md:text-lg font-bold text-gray-900">
+                Expected finish in {String(Math.floor(timeRemaining / 60)).padStart(2, '0')}:{String(timeRemaining % 60).padStart(2, '0')} seconds
+              </p>
             </div>
           </div>
         </motion.div>
@@ -1426,4 +1367,3 @@ export default function PrintingStatus({ job }: Props) {
     </motion.div>
   );
 }
-

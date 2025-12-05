@@ -198,8 +198,8 @@ select:-webkit-autofill {
   
   /* TokenInput optimizations for Tab M9 */
   .token-input-container {
-    max-height: calc(100vh - 4rem) !important;
-    overflow-y: hidden !important;
+    max-height: calc(100vh - 2rem) !important;
+    overflow-y: auto !important;
   }
   
   .token-input-container .space-y-6 > * + * {
