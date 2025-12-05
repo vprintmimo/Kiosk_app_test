@@ -461,9 +461,15 @@ export default function PrintingStatus({ job }: Props) {
       
       // Use native Capacitor plugin on Android, silentDirectPrint for web/desktop
       const isNativeAndroid = PrintService.isNativeAndroid();
-      let printResult:
-        | { success: boolean; method: string; error?: string }
-        | { success: boolean; method: string };
+      let printResult: {
+        success: boolean;
+        method: string;
+        error?: string;
+        cupsJobId?: number;
+        printer?: string;
+        jobIdFromServer?: number;
+        rawResult?: any;
+      };
 
       if (isNativeAndroid) {
         // Android app → go through Capacitor plugin only
