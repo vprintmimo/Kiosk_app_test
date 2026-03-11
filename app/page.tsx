@@ -115,8 +115,7 @@ export default function Home() {
 
   return (
     <main className="kiosk-container">
-      {isIdle ? (
-        // Show advertisements during idle time if available, otherwise show idle screen
+      {/*isIdle ? (
         hasActiveAds ? (
           <AdvertisementScreen 
             onClose={() => setIsIdle(false)}
@@ -126,13 +125,12 @@ export default function Home() {
         ) : (
           <IdleScreen />
         )
-      ) : (
+      ) : (*/}
         <>
           <MainKiosk />
           <SecretButton />
           {isAdminPanelOpen && <AdminPanel />}
         </>
-      )}
     </main>
   );
 }
